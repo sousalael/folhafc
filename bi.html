@@ -439,39 +439,21 @@ function normBI(s) {
 
 // Grupos de contas (nomes comparados sem acento/maiuscula/ponto final)
 const CONTA_FAT = 'FATURAMENTO';
-const CONTAS_CUSTO_TOTAL = ['DESPESA OP', 'DESPESA TEC', 'PESSOAL', 'INVESTIMENTO', 'DESPESA ADM', 'DESPESA FIN', 'DOACAO', 'VIAGEM APAS'];
+const CONTAS_CUSTO_TOTAL = ['DESPESA OP', 'DESPESA TEC', 'PESSOAL', 'INVESTIMENTO', 'INVESTIMENTO EXX-JUA', 'INVESTIMENTO FC-JUA', 'DESPESA ADM', 'DESPESA FIN', 'DOACAO', 'VIAGEM APAS'];   // r235: + contas JUA
 const CONTAS_CUSTO_OPER = ['PESSOAL', 'DESPESA OP', 'DESPESA TEC'];
 // r143: contas que entram SO nos cards principais (acima das abas). Abas, graficos,
 // tabelas e listas de filtros continuam sem elas. A conta ADIANTAMENTO nao vem do servidor.
 const CONTAS_SO_CARDS = ['TRANSFERENCIA BANCOS', 'EMPRESTIMO INV', 'SALDO DEVEDOR', 'SALDO PROVISIONAMENTO', 'RESSARCIMENTO', 'DEVOLUCAO EMPRESTIMO'];
-// r234: contas que o B.I. trata como outra (o nome antigo some de filtros, cards, DRE e rateio)
-const CONTAS_UNIFICADAS = { 'INVESTIMENTO EXX-JUA': 'INVESTIMENTO', 'INVESTIMENTO FC-JUA': 'INVESTIMENTO' };
-function aliasContaBI(nome) { const k = normBI(nome); return CONTAS_UNIFICADAS[k] || nome; }
-// r234: junta as contas de CONTAS_UNIFICADAS na conta destino, refazendo os índices das linhas e das observações
-function unificarContasBI(res) {
-    if (!res || !res.dic || !Array.isArray(res.dic.conta)) return res;
-    const velho = res.dic.conta, novoDic = [], porChave = {}, mapa = [];
-    let mudou = false;
-    velho.forEach((nome, i) => {
-        const destino = CONTAS_UNIFICADAS[normBI(nome)];
-        if (destino) mudou = true;
-        const final = destino || nome, k = normBI(final);
-        if (porChave[k] === undefined) { porChave[k] = novoDic.length; novoDic.push(final); }
-        mapa[i] = porChave[k];
-    });
-    if (!mudou) return res;
-    const remap = arr => (arr || []).map(r => { const c = r.slice(); c[5] = mapa[r[5]] !== undefined ? mapa[r[5]] : r[5]; return c; });
-    const dic = Object.assign({}, res.dic, { conta: novoDic });
-    const out = Object.assign({}, res, { dic: dic, linhas: remap(res.linhas) });
-    if (Array.isArray(res.obs)) out.obs = remap(res.obs);
-    return out;
-}
+// r235: contas que somam no grupo INVESTIMENTO, mas continuam com o nome próprio
+// (aparecem separadas nos filtros, tabelas e na janela de Rateios; contam no custo total, na DRE e na aba Investimento)
+const CONTAS_GRUPO_INVESTIMENTO = ['INVESTIMENTO EXX-JUA', 'INVESTIMENTO FC-JUA'];
+function camadaContaBI(k) { return CONTAS_GRUPO_INVESTIMENTO.indexOf(k) >= 0 ? 'INVESTIMENTO' : k; }   // k já normalizado (normBI)
 
 const ABAS = [
     { id: 'ro', titulo: 'Resultado Operacional' },
     { id: 'op', titulo: 'Operacional × Faturamento', contas: ['DESPESA OP', 'DESPESA TEC'] },
     { id: 'folha', titulo: 'Folha × Faturamento', contas: ['PESSOAL'] },
-    { id: 'inv', titulo: 'Investimento × Faturamento', contas: ['INVESTIMENTO'] },
+    { id: 'inv', titulo: 'Investimento × Faturamento', contas: ['INVESTIMENTO', 'INVESTIMENTO EXX-JUA', 'INVESTIMENTO FC-JUA'] },   // r235: + contas JUA
     { id: 'adm', titulo: 'Admin × Faturamento', contas: ['DESPESA ADM', 'DOACAO', 'VIAGEM APAS', 'DESPESA FIN'], receitas: ['RECEITA ADM', 'RECEITAS FINANCEIRAS'] },
     // r147: novas abas (regra dos cards principais: todas as contas, exceto ADIANTAMENTO)
     { id: 'ops', titulo: 'Margem por Operação', nova: true },
@@ -1094,7 +1076,7 @@ function prepararNovas(db, res) {
     db.rateio = new Uint8Array(db.n);   // r220: linhas criadas pelo rateio
     for (let i = 0; i < db.n; i++) if (L[i][13] === 1) db.rateio[i] = 1;
     db.dic.pago = db.dic.pago || [];
-    db.camada = db.chaves.conta.map(k => CAMADAS_DRE.findIndex(c => c[0] === k));   // -1 = fora das 8 contas
+    db.camada = db.chaves.conta.map(k => CAMADAS_DRE.findIndex(c => c[0] === camadaContaBI(k)));   // -1 = fora das 8 contas | r235: contas JUA na camada Investimento
     db.contaFatIdx = db.chaves.conta.indexOf('FATURAMENTO');
     // Clientes que ja faturaram em algum momento (os demais sao "estrutura": DESPESA ADMINISTRATIVA, INVESTIMENTO...)
     db.cliFatura = new Set(); db.uniMesComFat = new Set();
@@ -1439,8 +1421,8 @@ async function atualizarDados(forcar, silencioso) {
         const mesmo = estado.dadosInfo && estado.dadosInfo.fonteAtualizadaEm === res.fonteAtualizadaEm &&
                       estado.dadosInfo.processadoEm === res.processadoEm;
         if (!mesmo || !estado.db) {
-            estado.resBruto = unificarContasBI(res);   // r219: base sem rateio (o rateio é refeito a partir dela) | r234: contas JUA viram INVESTIMENTO
-            estado.db = prepararBase(comRateio(estado.resBruto));
+            estado.resBruto = res;   // r219: base sem rateio (o rateio é refeito a partir dela) | r235: contas JUA mantêm o nome
+            estado.db = prepararBase(comRateio(res));
             estado.abertosRO.clear();
             Object.keys(estado.abertosCusto).forEach(k => estado.abertosCusto[k].clear());
             estado.dadosInfo = { fonteAtualizadaEm: res.fonteAtualizadaEm, processadoEm: res.processadoEm, mesAtual: res.mesAtual };
@@ -4596,7 +4578,7 @@ function aplicarRateios(res, regras, mesesPeriodo) {   // r220: mesesPeriodo = S
     // o que foi lançado em outros negócios não é tocado. Conta+negócio só podem estar em uma regra ativa.
     const usadas = new Set(), plano = [];
     ativos.forEach(r => {
-        const cs = new Set(r.contas.map(aliasContaBI).map(normBI).map(k => kConta.indexOf(k)).filter(i => i >= 0 && i !== fatIdx));   // r234: nomes antigos (JUA) valem como INVESTIMENTO
+        const cs = new Set(r.contas.map(normBI).map(k => kConta.indexOf(k)).filter(i => i >= 0 && i !== fatIdx));
         const ns = new Set(r.negocios.map(normBI).map(k => kNeg.indexOf(k)).filter(i => i >= 0));
         const pares = new Set();
         cs.forEach(c => ns.forEach(n => { const k = c + '|' + n; if (!usadas.has(k)) { usadas.add(k); pares.add(k); } }));
@@ -4673,7 +4655,6 @@ function reconstruirComRateio() {
 let rateiosEdicao = null;
 function abrirRateios() {
     rateiosEdicao = JSON.parse(JSON.stringify((estado.rateios && estado.rateios.regras) || []));
-    rateiosEdicao.forEach(r => { r.contas = Array.from(new Set((r.contas || []).map(aliasContaBI))); });   // r234: JUA -> INVESTIMENTO
     if (!rateiosEdicao.length) novaRegraRateio(true);
     desenharRateios();
     document.getElementById('rateios-msg').textContent = '';
