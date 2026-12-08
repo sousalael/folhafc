@@ -297,8 +297,8 @@
         <div class="pdf-telas-caixa rateio-caixa">
             <h3 id="rateios-titulo">⚖ Rateio de contas entre negócios</h3>
             <p class="pdf-telas-dica">O valor das contas escolhidas <b>lançado nos negócios marcados</b> é somado e redividido entre esses mesmos negócios,
-                na proporção do faturamento de cada um <b>no período filtrado</b> (Ano/Mês). O que foi lançado em outros negócios não é tocado.
-                Ao mudar o período, o rateio é refeito.
+                na proporção do faturamento de cada um <b>no mesmo mês</b> do lançamento (participação mensal). O que foi lançado em outros negócios não é tocado.
+                Num mês em que nenhum dos negócios marcados faturou, o valor fica onde foi lançado.
                 Você escolhe o nível: negócio, cliente ou loja.</p>
             <div id="rateios-lista"></div>
             <button type="button" class="btn btn-sm btn-fc-contorno mt-2" onclick="novaRegraRateio()">➕ Nova regra</button>
@@ -444,6 +444,28 @@ const CONTAS_CUSTO_OPER = ['PESSOAL', 'DESPESA OP', 'DESPESA TEC'];
 // r143: contas que entram SO nos cards principais (acima das abas). Abas, graficos,
 // tabelas e listas de filtros continuam sem elas. A conta ADIANTAMENTO nao vem do servidor.
 const CONTAS_SO_CARDS = ['TRANSFERENCIA BANCOS', 'EMPRESTIMO INV', 'SALDO DEVEDOR', 'SALDO PROVISIONAMENTO', 'RESSARCIMENTO', 'DEVOLUCAO EMPRESTIMO'];
+// r234: contas que o B.I. trata como outra (o nome antigo some de filtros, cards, DRE e rateio)
+const CONTAS_UNIFICADAS = { 'INVESTIMENTO EXX-JUA': 'INVESTIMENTO', 'INVESTIMENTO FC-JUA': 'INVESTIMENTO' };
+function aliasContaBI(nome) { const k = normBI(nome); return CONTAS_UNIFICADAS[k] || nome; }
+// r234: junta as contas de CONTAS_UNIFICADAS na conta destino, refazendo os índices das linhas e das observações
+function unificarContasBI(res) {
+    if (!res || !res.dic || !Array.isArray(res.dic.conta)) return res;
+    const velho = res.dic.conta, novoDic = [], porChave = {}, mapa = [];
+    let mudou = false;
+    velho.forEach((nome, i) => {
+        const destino = CONTAS_UNIFICADAS[normBI(nome)];
+        if (destino) mudou = true;
+        const final = destino || nome, k = normBI(final);
+        if (porChave[k] === undefined) { porChave[k] = novoDic.length; novoDic.push(final); }
+        mapa[i] = porChave[k];
+    });
+    if (!mudou) return res;
+    const remap = arr => (arr || []).map(r => { const c = r.slice(); c[5] = mapa[r[5]] !== undefined ? mapa[r[5]] : r[5]; return c; });
+    const dic = Object.assign({}, res.dic, { conta: novoDic });
+    const out = Object.assign({}, res, { dic: dic, linhas: remap(res.linhas) });
+    if (Array.isArray(res.obs)) out.obs = remap(res.obs);
+    return out;
+}
 
 const ABAS = [
     { id: 'ro', titulo: 'Resultado Operacional' },
@@ -1417,8 +1439,8 @@ async function atualizarDados(forcar, silencioso) {
         const mesmo = estado.dadosInfo && estado.dadosInfo.fonteAtualizadaEm === res.fonteAtualizadaEm &&
                       estado.dadosInfo.processadoEm === res.processadoEm;
         if (!mesmo || !estado.db) {
-            estado.resBruto = res;   // r219: base sem rateio (o rateio é refeito a partir dela)
-            estado.db = prepararBase(comRateio(res));
+            estado.resBruto = unificarContasBI(res);   // r219: base sem rateio (o rateio é refeito a partir dela) | r234: contas JUA viram INVESTIMENTO
+            estado.db = prepararBase(comRateio(estado.resBruto));
             estado.abertosRO.clear();
             Object.keys(estado.abertosCusto).forEach(k => estado.abertosCusto[k].clear());
             estado.dadosInfo = { fonteAtualizadaEm: res.fonteAtualizadaEm, processadoEm: res.processadoEm, mesAtual: res.mesAtual };
@@ -1636,6 +1658,7 @@ function mesesDoPeriodo(db, casc) {
 }
 function rateioAtivo() { return ((estado.rateios || {}).regras || []).some(r => r.ativo && (r.contas || []).length && (r.negocios || []).length); }
 function ajustarRateioAoPeriodo() {
+    return;   // r234: o rateio é mês a mês (participação de cada mês) — não depende mais do filtro de período
     if (!estado.resBruto || !estado.db) return;
     if (!rateioAtivo()) { if (estado.rateioChave) { estado.rateioChave = ''; estado.db = prepararBase(comRateio(estado.resBruto, null)); } return; }
     const casc = aplicarCascata(estado.db, DIMS_GLOBAIS, estado.intencao, todasLinhas(estado.db));
@@ -1646,7 +1669,7 @@ function ajustarRateioAoPeriodo() {
     estado.db = prepararBase(comRateio(estado.resBruto, M));
 }
 function recalcular() {
-    ajustarRateioAoPeriodo();   // r220: rateio pela participação no faturamento do período filtrado
+    ajustarRateioAoPeriodo();   // r234: sem efeito — rateio mensal, feito ao carregar/salvar regras
     const db = estado.db;
     if (!db) return;
     const casc = aplicarCascata(db, DIMS_GLOBAIS, estado.intencao, todasLinhas(db));
@@ -4557,8 +4580,8 @@ new MutationObserver(muts => {
 // ============================================================
 // r219: RATEIO DE CONTAS ENTRE NEGÓCIOS
 // r221: o valor da conta lançado NOS NEGÓCIOS MARCADOS é somado e redividido entre eles
-// (o lançado em outros negócios não muda), pelo faturamento de cada alvo no MESMO mês
-// (assim qualquer filtro de período soma certo). Nível do alvo: negócio, cliente ou loja.
+// (o lançado em outros negócios não muda). r234: pelo faturamento de cada alvo no MESMO mês
+// do lançamento (participação mensal; mês sem faturamento dos alvos = fica onde foi lançado). Nível do alvo: negócio, cliente ou loja.
 // Abaixo do nível escolhido, o valor aparece como "(RATEIO)". Regras guardadas na planilha.
 // ============================================================
 function chaveRateio() { return 'fcBiRateios_' + cpfLogado; }   // função (pode ser usada antes desta linha)
@@ -4573,7 +4596,7 @@ function aplicarRateios(res, regras, mesesPeriodo) {   // r220: mesesPeriodo = S
     // o que foi lançado em outros negócios não é tocado. Conta+negócio só podem estar em uma regra ativa.
     const usadas = new Set(), plano = [];
     ativos.forEach(r => {
-        const cs = new Set(r.contas.map(normBI).map(k => kConta.indexOf(k)).filter(i => i >= 0 && i !== fatIdx));
+        const cs = new Set(r.contas.map(aliasContaBI).map(normBI).map(k => kConta.indexOf(k)).filter(i => i >= 0 && i !== fatIdx));   // r234: nomes antigos (JUA) valem como INVESTIMENTO
         const ns = new Set(r.negocios.map(normBI).map(k => kNeg.indexOf(k)).filter(i => i >= 0));
         const pares = new Set();
         cs.forEach(c => ns.forEach(n => { const k = c + '|' + n; if (!usadas.has(k)) { usadas.add(k); pares.add(k); } }));
@@ -4585,16 +4608,17 @@ function aplicarRateios(res, regras, mesesPeriodo) {   // r220: mesesPeriodo = S
     const pagoR = Array.isArray(dic.pago) ? novo('pago', '(RATEIO)') : 0;
     const contaPlano = new Map(); plano.forEach((p, pi) => p.pares.forEach(k => contaPlano.set(k, pi)));   // r221: chave conta|negócio
     const chaveAlvo = (p, row) => p.nivel === 'loja' ? row[1] + '|' + row[2] + '|' + row[3] : p.nivel === 'cli' ? row[1] + '|' + row[2] : String(row[1]);
-    const fatAlvo = plano.map(() => new Map());   // r220: alvo -> faturamento no período
+    const fatAlvo = plano.map(() => new Map());   // r234: mês -> (alvo -> faturamento daquele mês)
     const agg = plano.map(() => new Map());
     const L = res.linhas, out = [];
     for (let i = 0; i < L.length; i++) {
         const row = L[i];
-        // r220: a base é o faturamento dos alvos no PERÍODO filtrado inteiro (não mês a mês)
-        if (row[5] === fatIdx && (row[9] || 0) > 0 && (!mesesPeriodo || mesesPeriodo.has(row[0]))) {
+        // r234: a base é o faturamento dos alvos NO MESMO MÊS do lançamento (participação mensal)
+        if (row[5] === fatIdx && (row[9] || 0) > 0) {
             plano.forEach((p, pi) => {
                 if (!p.ns.has(row[1])) return;
-                const fm = fatAlvo[pi];
+                let fm = fatAlvo[pi].get(row[0]);
+                if (!fm) { fm = new Map(); fatAlvo[pi].set(row[0], fm); }
                 const k = chaveAlvo(p, row); fm.set(k, (fm.get(k) || 0) + row[9]);
             });
         }
@@ -4606,12 +4630,14 @@ function aplicarRateios(res, regras, mesesPeriodo) {   // r220: mesesPeriodo = S
         a.custo += row[8] || 0; a.fat += row[9] || 0; a.imp += row[10] || 0; a.orig.push(row);
     }
     let semBase = 0, valor = 0;
+    const mesesSemBase = new Set();
     plano.forEach((p, pi) => {
-        const fm = fatAlvo[pi];
-        let tot = 0; fm.forEach(v => { tot += v; });
-        if (!(tot > 0) && agg[pi].size) semBase++;
+        let regraSemBase = false;
         agg[pi].forEach(a => {
-            if (!(tot > 0)) { a.orig.forEach(rw => out.push(rw)); return; }
+            const fm = fatAlvo[pi].get(a.m) || new Map();   // r234: participação do mês do lançamento
+            let tot = 0; fm.forEach(v => { tot += v; });
+            // r234: mês sem faturamento dos negócios marcados -> o valor fica onde foi lançado
+            if (!(tot > 0)) { a.orig.forEach(rw => out.push(rw)); if (a.custo || a.fat || a.imp) { regraSemBase = true; mesesSemBase.add(a.m); } return; }
             fm.forEach((v, key) => {
                 const sh = v / tot, pt = key.split('|').map(Number);
                 out.push([a.m, pt[0], pt.length > 1 ? pt[1] : cliR, pt.length > 2 ? pt[2] : lojaR, a.tipo, a.conta, a.setor, a.det,
@@ -4619,9 +4645,10 @@ function aplicarRateios(res, regras, mesesPeriodo) {   // r220: mesesPeriodo = S
             });
             valor += a.custo;
         });
+        if (regraSemBase) semBase++;
     });
-    const partes = plano.map((p, pi) => { let t = 0; fatAlvo[pi].forEach(v => { t += v; }); const o = {}; fatAlvo[pi].forEach((v, k) => { o[k] = t ? v / t : 0; }); return o; });
-    return { res: Object.assign({}, res, { linhas: out, dic: dic }), info: { regras: plano.length, regrasSemBase: semBase, valor: valor, partes: partes } };
+    const mesesTxt = Array.from(mesesSemBase).sort((a, b) => a - b).map(m => (res.meses && res.meses[m]) ? rotuloMes(res.meses[m]) : '').filter(Boolean);
+    return { res: Object.assign({}, res, { linhas: out, dic: dic }), info: { regras: plano.length, regrasSemBase: semBase, valor: valor, mesesSemBase: mesesTxt } };
 }
 function comRateio(res, mesesPeriodo) {
     const r = aplicarRateios(res, (estado.rateios || {}).regras, mesesPeriodo || null);
@@ -4646,6 +4673,7 @@ function reconstruirComRateio() {
 let rateiosEdicao = null;
 function abrirRateios() {
     rateiosEdicao = JSON.parse(JSON.stringify((estado.rateios && estado.rateios.regras) || []));
+    rateiosEdicao.forEach(r => { r.contas = Array.from(new Set((r.contas || []).map(aliasContaBI))); });   // r234: JUA -> INVESTIMENTO
     if (!rateiosEdicao.length) novaRegraRateio(true);
     desenharRateios();
     document.getElementById('rateios-msg').textContent = '';
@@ -4700,7 +4728,7 @@ async function salvarRateios() {
     catch (e) { msg.textContent = '⚠️ Aplicado neste navegador, mas não foi possível salvar na planilha: ' + e.message; return; }
     const inf = estado.rateioInfo;
     fecharRateios();
-    if (inf && inf.regrasSemBase) alert('Atenção: em ' + inf.regrasSemBase + ' regra(s) os negócios escolhidos não tiveram faturamento no período filtrado — esses valores ficaram sem rateio.');
+    if (inf && inf.regrasSemBase) alert('Atenção: em ' + inf.regrasSemBase + ' regra(s) houve mês sem faturamento dos negócios escolhidos' + (inf.mesesSemBase && inf.mesesSemBase.length ? ' (' + inf.mesesSemBase.join(', ') + ')' : '') + ' — nesses meses o valor ficou onde foi lançado, sem rateio.');
 }
 </script>
 </body>
