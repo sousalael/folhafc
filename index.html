@@ -2069,11 +2069,14 @@
         }
         container.innerHTML = filtrados.map((p, i) => `
             <div class="form-check border-bottom pb-1 mb-1">
-                <input class="form-check-input chk-multi" type="checkbox" value='${JSON.stringify(p)}' id="chk-multi-${i}">
+                <input class="form-check-input chk-multi" type="checkbox" value="${escAttrMulti(JSON.stringify(p))}" id="chk-multi-${i}">
                 <label class="form-check-label w-100" for="chk-multi-${i}" style="cursor:pointer;"><strong>${p.data}</strong> — ${p.cliente} — ${p.unidade}</label>
             </div>
         `).join('');
     }
+
+    // r236: escapa o JSON do projeto para o atributo value (apóstrofo no nome do cliente/unidade quebrava o JSON)
+    function escAttrMulti(t) { return String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
     function marcarTodosMulti(marcar) { document.querySelectorAll('.chk-multi').forEach(el => el.checked = marcar); }
 
@@ -5008,7 +5011,7 @@
     // Indicador de versao do script: elimina a duvida sobre se o
     // Apps Script publicado e realmente a versao mais recente.
     // ============================================================
-    const VERSAO_ESPERADA = '2026-12-08-r235';
+    const VERSAO_ESPERADA = '2026-12-08-r236';
 
     // r172: logo após uma publicação, o site (GitHub Pages, ~1 min) fica pronto antes do
     // servidor (robô do Apps Script, ~3 min). Se o servidor ainda está numa versão ANTERIOR,
