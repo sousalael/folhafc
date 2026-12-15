@@ -186,6 +186,19 @@ function doPost(e) {
     else if (action === 'diagGerarAnalise') { result = diagGerarAnalise(data, data.cpf); }
     else if (action === 'diagObterQuestionario') { result = diagObterQuestionario(data); }   // público (link pessoal)
     else if (action === 'diagResponder') { result = diagResponder(data); }                   // público (link pessoal)
+    // r237: Pesquisa da Coordenação (supervisores avaliam o coordenador) — somente Diretor, exceto as 2 públicas
+    else if (action === 'lidListar') { result = lidListar(data, data.cpf); }
+    else if (action === 'lidCandidatos') { result = lidCandidatos(data, data.cpf); }
+    else if (action === 'lidCriar') { result = lidCriar(data, data.cpf); }
+    else if (action === 'lidDetalhe') { result = lidDetalhe(data, data.cpf); }
+    else if (action === 'lidAlterarStatus') { result = lidAlterarStatus(data, data.cpf); }
+    else if (action === 'lidEnviarAcessos') { result = lidEnviarAcessos(data, data.cpf); }
+    else if (action === 'lidResultados') { result = lidResultados(data, data.cpf); }
+    else if (action === 'lidGerarAnalise') { result = lidGerarAnalise(data, data.cpf); }
+    else if (action === 'lidAcaoSalvar') { result = lidAcaoSalvar(data, data.cpf); }
+    else if (action === 'lidAcaoExcluir') { result = lidAcaoExcluir(data, data.cpf); }
+    else if (action === 'lidObterQuestionario') { result = lidObterQuestionario(data); }     // público (link pessoal)
+    else if (action === 'lidResponder') { result = lidResponder(data); }                     // público (link pessoal)
 
     // Qualquer acao nao reconhecida devolve erro EXPLICITO, em vez de um objeto
     // vazio silencioso. Se voce ver esta mensagem, o script publicado esta
@@ -1039,7 +1052,7 @@ function diagnosticoDesempenho(cpf) {
   return { success: true, msAbrirPlanilha: msAbrir, abas: abas };
 }
 
-const VERSAO_SCRIPT = '2026-12-08-r236';
+const VERSAO_SCRIPT = '2026-12-09-r237';
 function getVersaoScript() { return { versao: VERSAO_SCRIPT }; }
 
 // Permite verificar a versao publicada ABRINDO A URL DIRETO NO NAVEGADOR,
@@ -1074,7 +1087,9 @@ function doGet(e) {
     'cobrancaStatus', 'cobrancaAtivar', 'cobrancaDesativar', 'cobrancaSalvarFrequencia', 'cobrancaDefinirLoja',
     'avalInternaListar', 'avalInternaCorrigir', 'divDespesasAtualizar', 'divDespesasStatus', 'despesasMarcarApurado',
     'encEdicaoStatus', 'encEdicaoSolicitar', 'encEdicaoValidar', 'encEdicaoSalvar', 'presencasApurar',
-    'despSemProjSolicitar', 'despSemProjValidar'   // r232
+    'despSemProjSolicitar', 'despSemProjValidar',   // r232
+    'lidListar', 'lidCandidatos', 'lidCriar', 'lidDetalhe', 'lidAlterarStatus', 'lidEnviarAcessos',   // r237
+    'lidResultados', 'lidGerarAnalise', 'lidAcaoSalvar', 'lidAcaoExcluir', 'lidObterQuestionario', 'lidResponder'
   ];
   return ContentService.createTextOutput(JSON.stringify({
     versao: VERSAO_SCRIPT,
@@ -2781,7 +2796,9 @@ const ACOES_PUBLICAS = [
   'npsObterPesquisa',
   'npsResponder',
   'diagObterQuestionario',   // r155: questionário pessoal do Diagnóstico de Prontidão (token no link)
-  'diagResponder'
+  'diagResponder',
+  'lidObterQuestionario',    // r237: questionário pessoal da Pesquisa da Coordenação (token no link)
+  'lidResponder'
 ];
 
 // ============================================================================ //
@@ -9742,6 +9759,662 @@ function diagGerarAnalise(dados, cpf) {
       Logger.log('diagGerarAnalise (IA): ' + (eIa.codigoIA || '') + ' — ' + eIa.message);
       return { ok: true, origem: 'automatica', motivo: diagMotivoIA(eIa), analise: diagAnaliseAutomatica(m) };
     }
+  } catch (e) { return { ok: false, erro: e.message }; }
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════
+   MÓDULO: PESSOAS — PESQUISA DA COORDENAÇÃO (avaliação de liderança) — r237
+   Os supervisores avaliam o coordenador. Mesma plataforma do Diagnóstico
+   de Prontidão: o Diretor cria a pesquisa na aba Pessoas, escolhe o
+   coordenador avaliado e os supervisores, e cada supervisor recebe por
+   e-mail um link PESSOAL (token único) para o questionário lideranca.html.
+   - Respostas CONFIDENCIAIS: gravadas com nome e CPF; só o Diretor vê
+     (grupo e resposta individual).
+   - Resultado do grupo só a partir de LID_MIN_RESPOSTAS respostas.
+   - Abas próprias (Lid_Cadastro / Lid_Participantes / Lid_Respostas /
+     Lid_Acoes). Nenhuma aba ou função do Diagnóstico é alterada: este
+     módulo só USA os auxiliares de leitura (diagAba, diagLer, diagDados...).
+   - Cálculo puro em lidCalcular (sem planilha), testável isoladamente.
+   ═══════════════════════════════════════════════════════════════════ */
+var LID_ABA_CAD = 'Lid_Cadastro';
+var LID_ABA_PART = 'Lid_Participantes';
+var LID_ABA_RESP = 'Lid_Respostas';
+var LID_ABA_ACOES = 'Lid_Acoes';
+var LID_CAB_CAD = ['ID', 'Criado_em', 'Criado_por_CPF', 'Titulo', 'Coord_CPF', 'Coord_Nome', 'Status', 'Status_em', 'Analise', 'Analise_em'];
+var LID_CAB_PART = ['Token', 'Pesq_ID', 'Pid', 'CPF', 'Nome', 'Email', 'Enviado_em', 'Qtd_envios', 'Respondido', 'Respondido_em'];
+var LID_CAB_RESP = ['Resp_ID', 'Pesq_ID', 'Token', 'Pid', 'CPF', 'Nome', 'Respondido_em', 'Notas', 'Satisfacao', 'NPS',
+                    'C_bem', 'C_dificuldades', 'C_urgente', 'C_sugestoes', 'C_outros', 'Consentimento'];
+var LID_CAB_ACOES = ['ID', 'Pesq_ID', 'Coord_CPF', 'Criada_em', 'Acao', 'Tema', 'Responsavel', 'Prazo', 'Status', 'Obs', 'Atualizada_em'];
+
+var LID_MIN_RESPOSTAS = 4;
+var LID_ESCALA = ['Discordo totalmente', 'Discordo', 'Neutro', 'Concordo', 'Concordo totalmente'];
+// k = chave curta (gráficos e PDF) · ind = entra no Índice de Liderança (perguntas 1 a 8)
+var LID_ITENS = [
+  { k: 'Respeito', ind: true, t: 'O coordenador me trata com respeito.' },
+  { k: 'Orientações claras', ind: true, t: 'Recebo do coordenador orientações claras sobre as operações.' },
+  { k: 'Transparência', ind: true, t: 'As decisões da coordenação são comunicadas com transparência, incluindo o porquê.' },
+  { k: 'Abertura', ind: true, t: 'Tenho liberdade para tirar dúvidas e discordar do coordenador sem receio.' },
+  { k: 'Apoio', ind: true, t: 'O coordenador está disponível para ajudar a resolver problemas durante as operações.' },
+  { k: 'Planejamento', ind: true, t: 'A escala e as informações de cada operação chegam com antecedência suficiente.' },
+  { k: 'Feedback', ind: true, t: 'Recebo retorno do coordenador sobre o meu desempenho: o que fiz bem e o que posso melhorar.' },
+  { k: 'Imparcialidade', ind: true, t: 'O coordenador trata todos os supervisores de forma justa.' },
+  { k: 'Recursos', ind: false, t: 'Tenho os recursos necessários (equipamentos, equipe e informações) para conduzir as operações.' },
+  { k: 'Ferramentas e sistemas', ind: false, t: 'As ferramentas e os sistemas que uso atendem às necessidades do trabalho.' },
+  { k: 'Importância da função', ind: false, t: 'Entendo a importância da minha função para os resultados da equipe.' }
+];
+var LID_SATISFACAO = 'De forma geral, estou satisfeito com a coordenação.';
+var LID_NPS = 'De 0 a 10, quanto você recomendaria o coordenador como líder para um colega supervisor?';
+var LID_ABERTAS = [
+  { k: 'bem', t: 'O que o coordenador faz bem e deve continuar fazendo?' },
+  { k: 'dificuldades', t: 'Quais são as principais dificuldades na relação com a coordenação?' },
+  { k: 'urgente', t: 'O que precisa melhorar com mais urgência?' },
+  { k: 'sugestoes', t: 'Que sugestões você gostaria de dar?' },
+  { k: 'outros', t: 'Há algum assunto importante que não foi abordado? Fique à vontade.' }
+];
+var LID_MAX_TEXTO = 2000;
+// Faixas de leitura (% de respostas favoráveis)
+var LID_FAIXAS = { forte: 75, atencao: 60 };
+var LID_STATUS_ACAO = ['A fazer', 'Em andamento', 'Concluída'];
+
+/* ── Auxiliares ── */
+function lidFaixa(pct) {
+  if (pct === null || pct === undefined || isNaN(pct)) return '';
+  return pct >= LID_FAIXAS.forte ? 'Ponto forte' : (pct >= LID_FAIXAS.atencao ? 'Atenção' : 'Prioridade');
+}
+function lidR1(x) { return (x === null || x === undefined || isNaN(x)) ? null : Math.round(x * 10) / 10; }
+function lidTexto(v) { return String(v === null || v === undefined ? '' : v).trim().substring(0, LID_MAX_TEXTO); }
+// Texto guardado na planilha sempre começando com "J:" (a planilha nunca interpreta como fórmula)
+function lidJsonGravar(obj) { var s = 'J:' + JSON.stringify(obj); return s.length > 49000 ? '' : s; }
+function lidJsonLer(s) { s = String(s || ''); if (s.indexOf('J:') !== 0) return null; try { return JSON.parse(s.substring(2)); } catch (e) { return null; } }
+function lidTs(v) { return v instanceof Date ? v.getTime() : (v ? new Date(v).getTime() || 0 : 0); }
+
+/* ── Pessoas (fonte: aba Colaboradores) ── */
+function lidColaboradoresPorPerfil(perfis) {
+  var dados = getColabDados();
+  var idx = getColabIndices();
+  var idxEmail = getIndiceEmail();
+  var out = [];
+  for (var i = 1; i < dados.length; i++) {
+    var r = dados[i];
+    var perfil = String(r[idx.perfil] || '').trim().toUpperCase();
+    if (perfis.indexOf(perfil) === -1) continue;
+    var cpf = normalizarCPF(r[idx.cpf]);
+    if (cpf.length !== 11) continue;
+    out.push({ cpf: cpf, nome: String(r[idx.nome] || '').trim(), email: idxEmail > -1 ? String(r[idxEmail] || '').trim() : '', perfil: perfil });
+  }
+  out.sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR'); });
+  return out;
+}
+
+function lidCandidatos(dados, cpf) {
+  try {
+    diagExigirDiretor(cpf);
+    return {
+      ok: true,
+      supervisores: lidColaboradoresPorPerfil(['SUPERVISOR']).map(function (s) { return { cpf: s.cpf, nome: s.nome, email: s.email }; }),
+      coordenadores: lidColaboradoresPorPerfil(['SUPERVISOR', 'DIRETOR']).map(function (s) { return { cpf: s.cpf, nome: s.nome, perfil: s.perfil }; })
+    };
+  } catch (e) { return { ok: false, erro: e.message }; }
+}
+
+/* ── Criar pesquisa ── */
+function lidCriar(dados, cpf) {
+  var lock = LockService.getScriptLock();
+  try {
+    diagExigirDiretor(cpf);
+    var d = diagDados(dados);
+    var titulo = String(d.titulo || '').trim().substring(0, 150);
+    if (!titulo) return { ok: false, erro: 'Informe um título para a pesquisa (ex.: o ciclo).' };
+    var coordCpf = normalizarCPF(d.coordCpf);
+    var coord = lidColaboradoresPorPerfil(['SUPERVISOR', 'DIRETOR']).filter(function (c) { return c.cpf === coordCpf; })[0];
+    if (!coord) return { ok: false, erro: 'Escolha o coordenador avaliado.' };
+    var cpfs = Array.isArray(d.cpfs) ? d.cpfs.map(normalizarCPF) : [];
+    var escolhidos = lidColaboradoresPorPerfil(['SUPERVISOR']).filter(function (s) { return cpfs.indexOf(s.cpf) !== -1 && s.cpf !== coordCpf; });
+    if (escolhidos.length < LID_MIN_RESPOSTAS) return { ok: false, erro: 'Selecione pelo menos ' + LID_MIN_RESPOSTAS + ' supervisores (o resultado do grupo só aparece com ' + LID_MIN_RESPOSTAS + ' respostas).' };
+    lock.waitLock(15000);
+    var id = diagNovoId('ld_', 12);
+    var agora = new Date();
+    diagAba(LID_ABA_CAD, LID_CAB_CAD).appendRow([id, agora, normalizarCPF(cpf), titulo, coord.cpf, coord.nome, 'ABERTO', agora, '', '']);
+    var linhas = escolhidos.map(function (s) {
+      return [Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '').substring(0, 8),
+              id, diagNovoId('p', 10), s.cpf, s.nome, s.email, '', 0, 'NAO', ''];
+    });
+    var abaP = diagAba(LID_ABA_PART, LID_CAB_PART);
+    abaP.getRange(abaP.getLastRow() + 1, 1, linhas.length, LID_CAB_PART.length).setValues(linhas);
+    return { ok: true, id: id, mensagem: 'Pesquisa criada com ' + linhas.length + ' supervisores, avaliando ' + coord.nome + '.' };
+  } catch (e) {
+    return { ok: false, erro: e.message };
+  } finally {
+    try { lock.releaseLock(); } catch (e2) {}
+  }
+}
+
+/* ── Listar pesquisas ── */
+function lidListar(dados, cpf) {
+  try {
+    diagExigirDiretor(cpf);
+    var cads = diagLer(LID_ABA_CAD, LID_CAB_CAD);
+    var parts = diagLer(LID_ABA_PART, LID_CAB_PART);
+    var lista = cads.map(function (c) {
+      var ps = parts.filter(function (p) { return p.Pesq_ID === c.ID; });
+      return {
+        id: c.ID, titulo: c.Titulo, coordenador: c.Coord_Nome, status: c.Status, criadoEm: diagDataBR(c.Criado_em),
+        criadoTs: lidTs(c.Criado_em), participantes: ps.length,
+        enviados: ps.filter(function (p) { return Number(p.Qtd_envios) > 0; }).length,
+        respondidos: ps.filter(function (p) { return p.Respondido === 'SIM'; }).length
+      };
+    });
+    lista.sort(function (a, b) { return b.criadoTs - a.criadoTs; });
+    return { ok: true, pesquisas: lista };
+  } catch (e) { return { ok: false, erro: e.message }; }
+}
+
+/* ── Detalhe (participantes, envio e resposta) ── */
+function lidDetalhe(dados, cpf) {
+  try {
+    diagExigirDiretor(cpf);
+    var d = diagDados(dados);
+    var cad = diagLer(LID_ABA_CAD, LID_CAB_CAD).filter(function (c) { return c.ID === d.id; })[0];
+    if (!cad) return { ok: false, erro: 'Pesquisa não encontrada.' };
+    var sup = lidColaboradoresPorPerfil(['SUPERVISOR']);
+    var parts = diagLer(LID_ABA_PART, LID_CAB_PART).filter(function (p) { return p.Pesq_ID === d.id; }).map(function (p) {
+      var atual = sup.filter(function (s) { return s.cpf === normalizarCPF(p.CPF); })[0];
+      return {
+        pid: p.Pid, nome: p.Nome, email: (atual && atual.email) || p.Email || '',
+        enviadoEm: diagDataBR(p.Enviado_em), qtdEnvios: Number(p.Qtd_envios) || 0,
+        respondido: p.Respondido === 'SIM', respondidoEm: diagDataBR(p.Respondido_em)
+      };
+    });
+    parts.sort(function (a, b) { return String(a.nome).localeCompare(String(b.nome), 'pt-BR'); });
+    return { ok: true, pesquisa: { id: cad.ID, titulo: cad.Titulo, coordenador: cad.Coord_Nome, status: cad.Status, criadoEm: diagDataBR(cad.Criado_em) }, participantes: parts };
+  } catch (e) { return { ok: false, erro: e.message }; }
+}
+
+/* ── Encerrar / reabrir ── */
+function lidAlterarStatus(dados, cpf) {
+  try {
+    diagExigirDiretor(cpf);
+    var d = diagDados(dados);
+    var status = d.status === 'ENCERRADO' ? 'ENCERRADO' : 'ABERTO';
+    var cad = diagLer(LID_ABA_CAD, LID_CAB_CAD).filter(function (c) { return c.ID === d.id; })[0];
+    if (!cad) return { ok: false, erro: 'Pesquisa não encontrada.' };
+    diagAba(LID_ABA_CAD, LID_CAB_CAD).getRange(cad.linha, 7, 1, 2).setValues([[status, new Date()]]);
+    return { ok: true, status: status };
+  } catch (e) { return { ok: false, erro: e.message }; }
+}
+
+/* ── Envio do link pessoal por e-mail ── */
+function lidEnviarAcessos(dados, cpf) {
+  var lock = LockService.getScriptLock();
+  try {
+    diagExigirDiretor(cpf);
+    var d = diagDados(dados);
+    var urlBase = String(d.urlBaseApp || '');
+    if (!/^https:\/\/[A-Za-z0-9._~\-\/]+\/$/.test(urlBase)) return { ok: false, erro: 'Endereço do app inválido para montar o link.' };
+    var pids = Array.isArray(d.pids) ? d.pids.map(String) : [];
+    if (!pids.length) return { ok: false, erro: 'Selecione pelo menos um supervisor.' };
+    var cad = diagLer(LID_ABA_CAD, LID_CAB_CAD).filter(function (c) { return c.ID === d.id; })[0];
+    if (!cad) return { ok: false, erro: 'Pesquisa não encontrada.' };
+    if (cad.Status !== 'ABERTO') return { ok: false, erro: 'Esta pesquisa está encerrada. Reabra para enviar acessos.' };
+    lock.waitLock(20000);
+    var sup = lidColaboradoresPorPerfil(['SUPERVISOR']);
+    var parts = diagLer(LID_ABA_PART, LID_CAB_PART).filter(function (p) { return p.Pesq_ID === d.id && pids.indexOf(String(p.Pid)) !== -1; });
+    var abaP = diagAba(LID_ABA_PART, LID_CAB_PART);
+    var enviados = [], falhas = [];
+    var cota = MailApp.getRemainingDailyQuota();
+    parts.forEach(function (p) {
+      if (p.Respondido === 'SIM') { falhas.push({ nome: p.Nome, motivo: 'já respondeu' }); return; }
+      var atual = sup.filter(function (s) { return s.cpf === normalizarCPF(p.CPF); })[0];
+      var email = (atual && atual.email) || String(p.Email || '').trim();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { falhas.push({ nome: p.Nome, motivo: 'sem e-mail válido na aba Colaboradores' }); return; }
+      if (cota <= 0) { falhas.push({ nome: p.Nome, motivo: 'cota diária de e-mails do Google esgotada' }); return; }
+      try {
+        var link = urlBase + 'lideranca.html?t=' + p.Token;
+        var reenvio = Number(p.Qtd_envios) > 0;
+        MailApp.sendEmail(email, (reenvio ? 'Lembrete: ' : '') + 'Pesquisa da Coordenação — seu acesso pessoal', '', {
+          htmlBody: lidEmailAcessoHtml(p.Nome, cad.Titulo, cad.Coord_Nome, link, reenvio),
+          inlineImages: { fclogo: fcLogoEmailBlob() },
+          name: 'Formula Code — Pessoas', replyTo: 'lael@formulacode.tec.br'
+        });
+        cota--;
+        abaP.getRange(p.linha, 6).setValue(email);
+        abaP.getRange(p.linha, 7, 1, 2).setValues([[new Date(), (Number(p.Qtd_envios) || 0) + 1]]);
+        enviados.push(p.Nome);
+      } catch (eMail) {
+        falhas.push({ nome: p.Nome, motivo: 'falha no envio (' + eMail.message + ')' });
+      }
+    });
+    return { ok: true, enviados: enviados, falhas: falhas };
+  } catch (e) {
+    return { ok: false, erro: e.message };
+  } finally {
+    try { lock.releaseLock(); } catch (e2) {}
+  }
+}
+
+function lidEmailAcessoHtml(nome, titulo, coordenador, link, reenvio) {
+  var primeiro = String(nome || '').trim().split(/\s+/)[0] || '';
+  primeiro = primeiro ? primeiro.charAt(0).toUpperCase() + primeiro.slice(1).toLowerCase() : '';
+  return '<div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;color:#1A2A3A">'
+    + fcCabecalhoEmailHtml()
+    + '<div style="padding:28px 24px;background:#FFF">'
+    + '<p style="font-size:15px;line-height:1.7;margin:0 0 14px">Olá' + (primeiro ? ', ' + perfEsc(primeiro) : '') + '!</p>'
+    + (reenvio ? '<p style="font-size:14px;line-height:1.7;margin:0 0 14px;color:#6B7B8D">Este é um lembrete: sua pesquisa ainda está aguardando resposta.</p>' : '')
+    + '<p style="font-size:15px;line-height:1.7;margin:0 0 14px">A Formula Code quer ouvir os supervisores sobre a <strong>coordenação</strong>'
+    + (coordenador ? ' (' + perfEsc(coordenador) + ')' : '') + '. O objetivo é melhorar a forma como a coordenação apoia vocês no dia a dia.</p>'
+    + '<div style="background:#F4F6F8;padding:14px 16px;border-radius:10px;margin:18px 0">'
+    + '<p style="font-size:12px;color:#6B7B8D;margin:0 0 4px">PESQUISA</p><p style="font-size:14px;margin:0"><strong>' + perfEsc(titulo) + '</strong></p></div>'
+    + '<p style="font-size:14px;line-height:1.7;margin:0 0 14px">Leva cerca de <strong>5 minutos</strong>. Não existe resposta certa ou errada. '
+    + 'As respostas são <strong>confidenciais</strong> e vistas apenas pela Diretoria.</p>'
+    + '<div style="border:2px solid #5DC500;border-radius:12px;padding:18px;margin:22px 0;text-align:center;background:#F7FDF0">'
+    + '<p style="font-size:13px;line-height:1.6;color:#1A2A3A;margin:0 0 14px">Este link é <strong>pessoal</strong>: não encaminhe para outra pessoa.</p>'
+    + '<a href="' + link + '" style="display:inline-block;padding:12px 28px;background:#5DC500;color:#001528;text-decoration:none;border-radius:8px;font-weight:700">Responder a pesquisa</a></div>'
+    + '</div><div style="background:#001528;padding:16px 24px;text-align:center;color:rgba(255,255,255,.4);font-size:11px">'
+    + '<strong style="color:#5DC500">Formula Code</strong> — Tecnologia, Gestão e Automação ao Seu Alcance</div></div>';
+}
+
+/* ── PÚBLICO: abrir o questionário pelo token pessoal ── */
+function lidObterQuestionario(dados) {
+  try {
+    var d = diagDados(dados);
+    var t = diagLimparToken(d.t);
+    if (!t) return { ok: false, erro: 'Link inválido.' };
+    var eu = diagLer(LID_ABA_PART, LID_CAB_PART).filter(function (p) { return p.Token === t; })[0];
+    if (!eu) return { ok: false, erro: 'Link inválido ou expirado.' };
+    var cad = diagLer(LID_ABA_CAD, LID_CAB_CAD).filter(function (c) { return c.ID === eu.Pesq_ID; })[0];
+    if (!cad) return { ok: false, erro: 'Pesquisa não encontrada.' };
+    if (eu.Respondido === 'SIM') return { ok: true, respondida: true, nome: eu.Nome };
+    if (cad.Status !== 'ABERTO') return { ok: false, encerrado: true, erro: 'Esta pesquisa já foi encerrada e não recebe mais respostas.' };
+    return {
+      ok: true, respondida: false, nome: eu.Nome, titulo: cad.Titulo, coordenador: cad.Coord_Nome,
+      escala: LID_ESCALA,
+      itens: LID_ITENS.map(function (i) { return { t: i.t, ind: i.ind }; }),
+      satisfacao: LID_SATISFACAO, nps: LID_NPS, abertas: LID_ABERTAS, maxTexto: LID_MAX_TEXTO
+    };
+  } catch (e) {
+    Logger.log('lidObterQuestionario: ' + e.message);
+    return { ok: false, erro: 'Não foi possível abrir a pesquisa. Tente novamente em instantes.' };
+  }
+}
+
+/* ── PÚBLICO: gravar a resposta (uma por link) ── */
+function lidValidarNotas(lista, qtd, min, max) {
+  if (!Array.isArray(lista) || lista.length !== qtd) return null;
+  var out = [];
+  for (var i = 0; i < qtd; i++) {
+    var v = parseInt(lista[i], 10);
+    if (isNaN(v) || v < min || v > max) return null;
+    out.push(v);
+  }
+  return out;
+}
+function lidResponder(dados) {
+  var lock = LockService.getScriptLock();
+  try {
+    var d = diagDados(dados);
+    var t = diagLimparToken(d.t);
+    if (!t) return { ok: false, erro: 'Link inválido.' };
+    if (d.consentimento !== true) return { ok: false, erro: 'Marque a confirmação no início da pesquisa.' };
+    var notas = lidValidarNotas(d.notas, LID_ITENS.length, 1, 5);
+    var sat = lidValidarNotas([d.satisfacao], 1, 1, 5);
+    var nps = lidValidarNotas([d.nps], 1, 0, 10);
+    if (!notas || !sat || !nps) return { ok: false, erro: 'Responda todas as afirmações e a nota de 0 a 10 antes de enviar.' };
+    var ab = d.abertas || {};
+
+    lock.waitLock(15000);
+    var eu = diagLer(LID_ABA_PART, LID_CAB_PART).filter(function (p) { return p.Token === t; })[0];
+    if (!eu) return { ok: false, erro: 'Link inválido ou expirado.' };
+    if (eu.Respondido === 'SIM') return { ok: false, jaRespondida: true, erro: 'Esta pesquisa já foi respondida.' };
+    var cad = diagLer(LID_ABA_CAD, LID_CAB_CAD).filter(function (c) { return c.ID === eu.Pesq_ID; })[0];
+    if (!cad || cad.Status !== 'ABERTO') return { ok: false, erro: 'Esta pesquisa já foi encerrada e não recebe mais respostas.' };
+    var agora = new Date();
+    // Textos começando com = + - @ seriam lidos como fórmula: o apóstrofo inicial mantém como texto
+    var seguro = function (s) { s = lidTexto(s); return /^[=+\-@]/.test(s) ? "'" + s : s; };
+    diagAba(LID_ABA_RESP, LID_CAB_RESP).appendRow([
+      diagNovoId('lr_', 12), eu.Pesq_ID, t, eu.Pid, eu.CPF, eu.Nome, agora,
+      notas.join(';'), sat[0], nps[0],
+      seguro(ab.bem), seguro(ab.dificuldades), seguro(ab.urgente), seguro(ab.sugestoes), seguro(ab.outros), 'SIM'
+    ]);
+    diagAba(LID_ABA_PART, LID_CAB_PART).getRange(eu.linha, 9, 1, 2).setValues([['SIM', agora]]);
+    return { ok: true };
+  } catch (e) {
+    Logger.log('lidResponder: ' + e.message);
+    return { ok: false, erro: 'Não foi possível registrar sua resposta agora. Tente novamente em instantes.' };
+  } finally {
+    try { lock.releaseLock(); } catch (e2) {}
+  }
+}
+
+/* ── Cálculo puro (sem planilha) ──
+   respostas: [{notas:[11], satisfacao:1..5, nps:0..10}] */
+function lidCalcular(respostas) {
+  var n = respostas.length;
+  var pct = function (a, b) { return b ? a / b * 100 : null; };
+  var itens = LID_ITENS.map(function (it, i) {
+    var dist = [0, 0, 0, 0, 0], soma = 0, q = 0;
+    respostas.forEach(function (r) { var v = Number(r.notas[i]); if (v >= 1 && v <= 5) { dist[v - 1]++; soma += v; q++; } });
+    var fav = pct(dist[3] + dist[4], q), neu = pct(dist[2], q), desf = pct(dist[0] + dist[1], q);
+    return { i: i, chave: it.k, texto: it.t, ind: it.ind, dist: dist, media: q ? lidR1(soma / q) : null,
+             fav: lidR1(fav), neutro: lidR1(neu), desf: lidR1(desf), faixa: lidFaixa(fav) };
+  });
+  // Índice de Liderança = % de respostas favoráveis (4 e 5) somando todas as respostas das perguntas 1 a 8
+  var favInd = 0, totInd = 0;
+  itens.filter(function (x) { return x.ind; }).forEach(function (x) { favInd += x.dist[3] + x.dist[4]; totInd += x.dist.reduce(function (s, v) { return s + v; }, 0); });
+  var indice = lidR1(pct(favInd, totInd));
+  var satV = respostas.map(function (r) { return Number(r.satisfacao); }).filter(function (v) { return v >= 1 && v <= 5; });
+  var npsV = respostas.map(function (r) { return Number(r.nps); }).filter(function (v) { return v >= 0 && v <= 10; });
+  var prom = npsV.filter(function (v) { return v >= 9; }).length, det = npsV.filter(function (v) { return v <= 6; }).length;
+  var lideranca = itens.filter(function (x) { return x.ind && x.fav !== null; }).slice();
+  var ordem = function (a, b) { return (b.fav - a.fav) || ((b.media || 0) - (a.media || 0)) || (a.i - b.i); };
+  var fortes = lideranca.slice().sort(ordem).slice(0, 3).map(function (x) { return x.i; });
+  // pontos de atenção: só perguntas abaixo da faixa "ponto forte" (as 3 piores)
+  var atencao = lideranca.filter(function (x) { return x.fav < LID_FAIXAS.forte; }).sort(function (a, b) { return -ordem(a, b); }).slice(0, 3).map(function (x) { return x.i; });
+  return {
+    respondentes: n, itens: itens,
+    indice: indice, faixaIndice: lidFaixa(indice),
+    satisfacao: { media: satV.length ? lidR1(satV.reduce(function (s, v) { return s + v; }, 0) / satV.length) : null,
+                  fav: lidR1(pct(satV.filter(function (v) { return v >= 4; }).length, satV.length)) },
+    nps: { valor: npsV.length ? Math.round(pct(prom, npsV.length) - pct(det, npsV.length)) : null,
+           promotores: prom, neutros: npsV.length - prom - det, detratores: det, media: npsV.length ? lidR1(npsV.reduce(function (s, v) { return s + v; }, 0) / npsV.length) : null },
+    fortes: fortes, atencao: atencao
+  };
+}
+
+/* ── Leitura de uma pesquisa (respostas + cálculo) ── */
+function lidLerRespostas(id) {
+  var parts = diagLer(LID_ABA_PART, LID_CAB_PART).filter(function (p) { return p.Pesq_ID === id; });
+  var tokens = {};
+  parts.forEach(function (p) { tokens[p.Token] = p; });
+  var vistos = {};
+  var lista = function (s) { return String(s || '').split(';').map(function (x) { return Number(String(x).trim()); }); };
+  var resps = diagLer(LID_ABA_RESP, LID_CAB_RESP).filter(function (r) { return r.Pesq_ID === id && tokens[r.Token]; })
+    .filter(function (r) { if (vistos[r.Token]) return false; vistos[r.Token] = true; return true; })
+    .map(function (r) {
+      return {
+        pid: tokens[r.Token].Pid, nome: r.Nome, respondidoEm: diagDataBR(r.Respondido_em), ts: lidTs(r.Respondido_em),
+        notas: lista(r.Notas), satisfacao: Number(r.Satisfacao), nps: Number(r.NPS),
+        abertas: { bem: String(r.C_bem || ''), dificuldades: String(r.C_dificuldades || ''), urgente: String(r.C_urgente || ''),
+                   sugestoes: String(r.C_sugestoes || ''), outros: String(r.C_outros || '') }
+      };
+    });
+  return { participantes: parts.length, respostas: resps };
+}
+
+function lidAnterior(cads, cad) {
+  var ts = lidTs(cad.Criado_em);
+  return cads.filter(function (c) { return c.ID !== cad.ID && normalizarCPF(c.Coord_CPF) === normalizarCPF(cad.Coord_CPF) && lidTs(c.Criado_em) < ts; })
+    .sort(function (a, b) { return lidTs(b.Criado_em) - lidTs(a.Criado_em); })[0] || null;
+}
+
+// Comentários do grupo: por pergunta aberta, embaralhados e SEM nome e SEM data
+function lidComentariosGrupo(resps) {
+  var out = {};
+  LID_ABERTAS.forEach(function (q) {
+    var l = resps.map(function (r) { return String(r.abertas[q.k] || '').trim(); }).filter(String);
+    l.sort(function (a, b) { return a.localeCompare(b, 'pt-BR'); });   // ordem alfabética: não revela a ordem de resposta
+    out[q.k] = l;
+  });
+  return out;
+}
+
+function lidMontar(id) {
+  var cads = diagLer(LID_ABA_CAD, LID_CAB_CAD);
+  var cad = cads.filter(function (c) { return c.ID === id; })[0];
+  if (!cad) throw new Error('Pesquisa não encontrada.');
+  var atual = lidLerRespostas(id);
+  var liberado = atual.respostas.length >= LID_MIN_RESPOSTAS;
+  var ant = lidAnterior(cads, cad), anterior = null;
+  if (ant) {
+    var ra = lidLerRespostas(ant.ID);
+    anterior = { id: ant.ID, titulo: ant.Titulo, respondentes: ra.respostas.length,
+                 liberado: ra.respostas.length >= LID_MIN_RESPOSTAS,
+                 grupo: ra.respostas.length >= LID_MIN_RESPOSTAS ? lidCalcular(ra.respostas) : null };
+  }
+  return {
+    cad: cad,
+    pesquisa: { id: cad.ID, titulo: cad.Titulo, coordenador: cad.Coord_Nome, coordCpf: normalizarCPF(cad.Coord_CPF),
+                status: cad.Status, criadoEm: diagDataBR(cad.Criado_em) },
+    participantes: atual.participantes, respondentes: atual.respostas.length, liberado: liberado,
+    grupo: liberado ? lidCalcular(atual.respostas) : null,
+    comentarios: liberado ? lidComentariosGrupo(atual.respostas) : null,
+    individuais: atual.respostas.map(function (r) { return { pid: r.pid, nome: r.nome, respondidoEm: r.respondidoEm, notas: r.notas, satisfacao: r.satisfacao, nps: r.nps, abertas: r.abertas }; })
+      .sort(function (a, b) { return String(a.nome).localeCompare(String(b.nome), 'pt-BR'); }),
+    anterior: anterior,
+    analise: lidJsonLer(cad.Analise), analiseEm: diagDataBR(cad.Analise_em)
+  };
+}
+
+function lidAcoesDoCoordenador(coordCpf, cads) {
+  var titulos = {};
+  cads.forEach(function (c) { titulos[c.ID] = c.Titulo; });
+  return diagLer(LID_ABA_ACOES, LID_CAB_ACOES).filter(function (a) { return normalizarCPF(a.Coord_CPF) === coordCpf; }).map(function (a) {
+    var prazo = a.Prazo instanceof Date ? Utilities.formatDate(a.Prazo, 'America/Fortaleza', 'yyyy-MM-dd') : String(a.Prazo || '');
+    return { id: a.ID, pesqId: a.Pesq_ID, ciclo: titulos[a.Pesq_ID] || '', criadaEm: diagDataBR(a.Criada_em), criadaTs: lidTs(a.Criada_em),
+             acao: String(a.Acao || ''), tema: String(a.Tema || ''), responsavel: String(a.Responsavel || ''),
+             prazo: prazo, status: LID_STATUS_ACAO.indexOf(a.Status) > -1 ? a.Status : 'A fazer', obs: String(a.Obs || ''), atualizadaEm: diagDataBR(a.Atualizada_em) };
+  }).sort(function (a, b) { return b.criadaTs - a.criadaTs; });
+}
+
+function lidResultados(dados, cpf) {
+  try {
+    diagExigirDiretor(cpf);
+    var d = diagDados(dados);
+    var m = lidMontar(d.id);
+    var cads = diagLer(LID_ABA_CAD, LID_CAB_CAD);
+    return {
+      ok: true, pesquisa: m.pesquisa, participantes: m.participantes, respondentes: m.respondentes, liberado: m.liberado,
+      minimo: LID_MIN_RESPOSTAS, grupo: m.grupo, comentarios: m.comentarios, individuais: m.individuais, anterior: m.anterior,
+      analise: m.analise, analiseEm: m.analiseEm, acoes: lidAcoesDoCoordenador(m.pesquisa.coordCpf, cads),
+      definicoes: { itens: LID_ITENS, satisfacao: LID_SATISFACAO, nps: LID_NPS, abertas: LID_ABERTAS, escala: LID_ESCALA,
+                    faixas: LID_FAIXAS, statusAcao: LID_STATUS_ACAO }
+    };
+  } catch (e) { return { ok: false, erro: e.message }; }
+}
+
+/* ── Plano de ação (por coordenador; acompanhado entre ciclos) ── */
+function lidAcaoSalvar(dados, cpf) {
+  var lock = LockService.getScriptLock();
+  try {
+    diagExigirDiretor(cpf);
+    var d = diagDados(dados);
+    var a = d.acao || {};
+    var texto = String(a.acao || '').trim().substring(0, 500);
+    if (!texto) return { ok: false, erro: 'Descreva a ação.' };
+    var prazo = String(a.prazo || '').trim();
+    if (prazo && !/^\d{4}-\d{2}-\d{2}$/.test(prazo)) return { ok: false, erro: 'Prazo inválido.' };
+    var status = LID_STATUS_ACAO.indexOf(a.status) > -1 ? a.status : 'A fazer';
+    var limpar = function (s, n) { s = String(s || '').trim().substring(0, n); return /^[=+\-@]/.test(s) ? "'" + s : s; };
+    lock.waitLock(15000);
+    var aba = diagAba(LID_ABA_ACOES, LID_CAB_ACOES);
+    var agora = new Date();
+    // Prazo gravado como texto (com apóstrofo) para a planilha não converter em data com fuso
+    var prazoCel = prazo ? "'" + prazo : '';
+    if (a.id) {
+      var atual = diagLer(LID_ABA_ACOES, LID_CAB_ACOES).filter(function (x) { return x.ID === a.id; })[0];
+      if (!atual) return { ok: false, erro: 'Ação não encontrada.' };
+      aba.getRange(atual.linha, 5, 1, 7).setValues([[limpar(texto, 500), limpar(a.tema, 120), limpar(a.responsavel, 120), prazoCel, status, limpar(a.obs, 500), agora]]);
+      return { ok: true, id: a.id };
+    }
+    var cad = diagLer(LID_ABA_CAD, LID_CAB_CAD).filter(function (c) { return c.ID === d.id; })[0];
+    if (!cad) return { ok: false, erro: 'Pesquisa não encontrada.' };
+    var id = diagNovoId('la_', 12);
+    aba.appendRow([id, cad.ID, normalizarCPF(cad.Coord_CPF), agora, limpar(texto, 500), limpar(a.tema, 120), limpar(a.responsavel, 120), prazoCel, status, limpar(a.obs, 500), agora]);
+    return { ok: true, id: id };
+  } catch (e) {
+    return { ok: false, erro: e.message };
+  } finally {
+    try { lock.releaseLock(); } catch (e2) {}
+  }
+}
+function lidAcaoExcluir(dados, cpf) {
+  var lock = LockService.getScriptLock();
+  try {
+    diagExigirDiretor(cpf);
+    var d = diagDados(dados);
+    lock.waitLock(15000);
+    var atual = diagLer(LID_ABA_ACOES, LID_CAB_ACOES).filter(function (x) { return x.ID === d.acaoId; })[0];
+    if (!atual) return { ok: false, erro: 'Ação não encontrada.' };
+    diagAba(LID_ABA_ACOES, LID_CAB_ACOES).deleteRow(atual.linha);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, erro: e.message };
+  } finally {
+    try { lock.releaseLock(); } catch (e2) {}
+  }
+}
+
+/* ── Análise com IA (temas dos comentários + leitura dos números) ──
+   Função própria (não altera a IA do Diagnóstico). Com contingência automática. */
+var LID_IA_MODELO = 'claude-haiku-4-5-20251001';
+var LID_IA_MAX_TOKENS = 8000;
+var LID_IA_TENTATIVAS = 3;
+var LID_IA_FERRAMENTA = {
+  name: 'registrar_analise_coordenacao',
+  description: 'Registra a análise da Pesquisa da Coordenação: resumo, temas dos comentários, pontos fortes, pontos de atenção e recomendações.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      resumo: { type: 'array', items: { type: 'string' }, description: 'Parágrafos do resumo executivo (1 a 3).' },
+      temas: { type: 'array', description: 'Temas que aparecem nos comentários abertos (até 8).', items: { type: 'object', properties: {
+        tema: { type: 'string', description: 'Nome curto do tema.' },
+        sentido: { type: 'string', enum: ['positivo', 'negativo', 'misto'] },
+        mencoes: { type: 'integer', description: 'Quantos comentários tocam no tema.' },
+        resumo: { type: 'string', description: 'Síntese do que foi dito, sem citar quem disse e sem copiar frases que identifiquem o autor.' } },
+        required: ['tema', 'sentido', 'mencoes', 'resumo'] } },
+      pontos_fortes: { type: 'array', items: { type: 'string' } },
+      pontos_atencao: { type: 'array', items: { type: 'string' } },
+      recomendacoes: { type: 'array', items: { type: 'object', properties: {
+        acao: { type: 'string' }, base: { type: 'string', description: 'Dado da pesquisa que justifica a ação.' } }, required: ['acao', 'base'] } }
+    },
+    required: ['resumo', 'temas', 'pontos_fortes', 'pontos_atencao', 'recomendacoes']
+  }
+};
+function lidChamarIA_(prompt, sistema) {
+  var apiKey = PropertiesService.getScriptProperties().getProperty('CLAUDE_API_KEY');
+  if (!apiKey) throw diagErroIA('SEM_CHAVE');
+  var ultimoErro = null;
+  for (var tentativa = 1; tentativa <= LID_IA_TENTATIVAS; tentativa++) {
+    try {
+      var resp = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
+        method: 'post', contentType: 'application/json',
+        headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+        payload: JSON.stringify({
+          model: LID_IA_MODELO, max_tokens: LID_IA_MAX_TOKENS, system: sistema,
+          tools: [LID_IA_FERRAMENTA], tool_choice: { type: 'tool', name: LID_IA_FERRAMENTA.name },
+          messages: [{ role: 'user', content: prompt }]
+        }),
+        muteHttpExceptions: true
+      });
+      var status = resp.getResponseCode();
+      var json = {};
+      try { json = JSON.parse(resp.getContentText()); } catch (eJ) { json = {}; }
+      if (status !== 200 || json.error) {
+        var tipo = (json.error && json.error.type) || '';
+        var msg = (json.error && json.error.message) || ('HTTP ' + status);
+        if (status === 401 || tipo === 'authentication_error') throw diagErroIA('AUTENTICACAO', msg);
+        if (/credit|balance|billing/i.test(msg)) throw diagErroIA('CREDITO', msg);
+        if (status === 529 || tipo === 'overloaded_error') throw diagErroIA('SOBRECARGA', msg);
+        if (status === 429 || tipo === 'rate_limit_error') throw diagErroIA('LIMITE', msg);
+        if (status >= 500) throw diagErroIA('SOBRECARGA', msg);
+        throw diagErroIA('OUTRO', msg);
+      }
+      if (json.stop_reason === 'max_tokens') throw diagErroIA('INCOMPLETA');
+      var bloco = (json.content || []).filter(function (c) { return c.type === 'tool_use' && c.name === LID_IA_FERRAMENTA.name; })[0];
+      if (!bloco || !bloco.input) throw diagErroIA('FORMATO', 'sem bloco tool_use');
+      return lidNormalizarAnalise(bloco.input);
+    } catch (e) {
+      if (!e.codigoIA) e = diagErroIA('CONEXAO', e.message);
+      ultimoErro = e;
+      Logger.log('lidGerarAnalise (IA) tentativa ' + tentativa + ': ' + e.codigoIA + ' — ' + e.message);
+      var passageiro = ['SOBRECARGA', 'LIMITE', 'CONEXAO', 'FORMATO'].indexOf(e.codigoIA) !== -1;
+      if (!passageiro || tentativa === LID_IA_TENTATIVAS) break;
+      Utilities.sleep(3000 * tentativa);
+    }
+  }
+  throw ultimoErro;
+}
+function lidNormalizarAnalise(an) {
+  if (!an || typeof an !== 'object') throw diagErroIA('FORMATO', 'análise vazia');
+  var txt = function (x) { return String(x === null || x === undefined ? '' : x).trim(); };
+  var lista = function (x) { return Array.isArray(x) ? x.map(txt).filter(String) : (txt(x) ? [txt(x)] : []); };
+  var out = {
+    resumo: lista(an.resumo),
+    temas: (Array.isArray(an.temas) ? an.temas : []).filter(function (t) { return t && txt(t.tema); }).slice(0, 8).map(function (t) {
+      var s = ['positivo', 'negativo', 'misto'].indexOf(t.sentido) > -1 ? t.sentido : 'misto';
+      return { tema: txt(t.tema), sentido: s, mencoes: Math.max(0, parseInt(t.mencoes, 10) || 0), resumo: txt(t.resumo) };
+    }),
+    pontosFortes: lista(an.pontos_fortes), pontosAtencao: lista(an.pontos_atencao),
+    recomendacoes: (Array.isArray(an.recomendacoes) ? an.recomendacoes : []).filter(function (x) { return x && txt(x.acao); })
+      .map(function (x) { return { acao: txt(x.acao), base: txt(x.base) }; })
+  };
+  if (!out.resumo.length) throw diagErroIA('FORMATO', 'resumo vazio');
+  return out;
+}
+function lidFmt(x) { return (x === null || x === undefined || isNaN(x)) ? '—' : (Math.round(x * 10) / 10).toFixed(1).replace('.', ','); }
+function lidPacote(m) {
+  var g = m.grupo, a = m.anterior && m.anterior.grupo;
+  return {
+    pesquisa: m.pesquisa.titulo, coordenador_avaliado: m.pesquisa.coordenador,
+    respondentes: m.respondentes, participantes: m.participantes,
+    regra_de_leitura: '% favorável = respostas 4 e 5 (concordo/concordo totalmente). Faixas: 75% ou mais = ponto forte; 60 a 74,9% = atenção; abaixo de 60% = prioridade.',
+    indice_de_lideranca: lidFmt(g.indice) + '% favorável (' + g.faixaIndice + ')' + (a ? '; ciclo anterior: ' + lidFmt(a.indice) + '%' : ''),
+    satisfacao_geral: 'média ' + lidFmt(g.satisfacao.media) + ' de 5; ' + lidFmt(g.satisfacao.fav) + '% satisfeitos' + (a ? '; ciclo anterior: média ' + lidFmt(a.satisfacao.media) : ''),
+    nps_de_lideranca: (g.nps.valor === null ? '—' : String(g.nps.valor)) + ' (promotores ' + g.nps.promotores + ', neutros ' + g.nps.neutros + ', detratores ' + g.nps.detratores + ')' + (a && a.nps.valor !== null ? '; ciclo anterior: ' + a.nps.valor : ''),
+    perguntas_lideranca: g.itens.filter(function (x) { return x.ind; }).map(function (x) {
+      var p = a ? a.itens[x.i] : null;
+      return x.chave + ': ' + lidFmt(x.fav) + '% favorável, ' + lidFmt(x.desf) + '% desfavorável, média ' + lidFmt(x.media) + ' (' + x.faixa + ')' + (p ? '; ciclo anterior ' + lidFmt(p.fav) + '%' : '');
+    }),
+    condicoes_de_trabalho_contexto_nao_entra_na_nota: g.itens.filter(function (x) { return !x.ind; }).map(function (x) {
+      return x.chave + ': ' + lidFmt(x.fav) + '% favorável, média ' + lidFmt(x.media);
+    }),
+    comentarios: LID_ABERTAS.map(function (q) { return { pergunta: q.t, respostas: (m.comentarios || {})[q.k] || [] }; })
+  };
+}
+function lidAnaliseAutomatica(m) {
+  var g = m.grupo, it = g.itens;
+  var nome = function (i) { return it[i].chave + ' (' + lidFmt(it[i].fav) + '%)'; };
+  var temasVazios = LID_ABERTAS.every(function (q) { return !((m.comentarios || {})[q.k] || []).length; });
+  return {
+    resumo: ['Responderam ' + m.respondentes + ' de ' + m.participantes + ' supervisores. O Índice de Liderança é ' + lidFmt(g.indice) + '% de respostas favoráveis (' + g.faixaIndice + '), a satisfação geral tem média ' + lidFmt(g.satisfacao.media) + ' de 5 e o NPS de liderança é ' + (g.nps.valor === null ? '—' : g.nps.valor) + '.'],
+    temas: [],
+    pontosFortes: g.fortes.map(nome), pontosAtencao: g.atencao.map(nome),
+    recomendacoes: g.atencao.filter(function (i) { return it[i].fav < LID_FAIXAS.forte; }).map(function (i) {
+      return { acao: 'Definir com o coordenador uma ação para o tema ' + it[i].chave + '.', base: lidFmt(it[i].fav) + '% de respostas favoráveis (' + it[i].faixa + ').' };
+    }),
+    observacao: temasVazios ? 'Não houve comentários abertos.' : 'Os comentários não foram agrupados em temas porque a análise com IA não estava disponível.'
+  };
+}
+function lidGerarAnalise(dados, cpf) {
+  try {
+    diagExigirDiretor(cpf);
+    var d = diagDados(dados);
+    var m = lidMontar(d.id);
+    if (!m.liberado) return { ok: false, erro: 'A análise só fica disponível a partir de ' + LID_MIN_RESPOSTAS + ' respostas.' };
+    var sistema = [
+      'Você é um gestor de Recursos Humanos sênior, especialista em avaliação de liderança e pesquisas de clima, trabalhando para a Diretoria da Formula Code (serviços de inventário em redes de varejo).',
+      'Escreva, em português do Brasil, a análise da Pesquisa da Coordenação, em que os SUPERVISORES avaliaram o COORDENADOR, com base EXCLUSIVAMENTE no JSON recebido.',
+      'REGRAS OBRIGATÓRIAS:',
+      '1. Use somente números do JSON, copiados exatamente como aparecem. Não calcule novos números.',
+      '2. Não invente causas nem fatos. Se os dados mostram o efeito mas não o motivo, diga que os dados não mostram o motivo.',
+      '3. Nos temas dos comentários: agrupe por assunto, conte quantos comentários tocam em cada tema, resuma com suas palavras. Nunca indique quem disse e não copie frases inteiras ou expressões marcantes que possam identificar o autor.',
+      '4. As perguntas de condições de trabalho (recursos, ferramentas, importância da função) são contexto da empresa: não atribua ao coordenador.',
+      '5. Tom profissional, respeitoso e construtivo, adequado para uma conversa de devolutiva com o coordenador. Descreva comportamentos, nunca rotule a pessoa.',
+      '6. Recomendações: só as que decorrem de um dado; cada uma cita no campo base o dado que a justifica. Nada genérico.',
+      '7. Sem emojis, sem markdown. Parágrafos com no máximo 5 frases.',
+      'Entregue chamando a ferramenta registrar_analise_coordenacao.'
+    ].join('\n');
+    var an, origem = 'ia', motivo = '';
+    try {
+      an = lidChamarIA_('Dados da pesquisa (JSON):\n' + JSON.stringify(lidPacote(m)), sistema);
+    } catch (eIa) {
+      Logger.log('lidGerarAnalise (IA): ' + (eIa.codigoIA || '') + ' — ' + eIa.message);
+      an = lidAnaliseAutomatica(m); origem = 'automatica'; motivo = diagMotivoIA(eIa);
+    }
+    an.origem = origem; an.motivo = motivo;
+    var cel = lidJsonGravar(an);
+    if (cel) diagAba(LID_ABA_CAD, LID_CAB_CAD).getRange(m.cad.linha, 9, 1, 2).setValues([[cel, new Date()]]);
+    return { ok: true, analise: an, analiseEm: diagDataBR(new Date()) };
   } catch (e) { return { ok: false, erro: e.message }; }
 }
 
