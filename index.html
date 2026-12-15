@@ -888,6 +888,7 @@
             <li class="nav-item"><button type="button" class="nav-link active fw-bold" id="pes-subbtn-diag" onclick="pesSubAba('diag')">🧭 Diagnóstico de Prontidão</button></li>
             <li class="nav-item"><button type="button" class="nav-link fw-bold" id="pes-subbtn-aval" onclick="pesSubAba('aval')">🔒 Avaliação interna da equipe</button></li>
             <li class="nav-item"><button type="button" class="nav-link fw-bold" id="pes-subbtn-lid" onclick="pesSubAba('lid')">🧑‍💼 Pesquisa da Coordenação</button></li>
+            <li class="nav-item"><button type="button" class="nav-link fw-bold" id="pes-subbtn-bas" onclick="pesSubAba('bas')">👥 Pesquisa da Base</button></li>
         </ul>
         <div id="pes-sub-diag">
 
@@ -1062,6 +1063,68 @@
             </div>
 
             <div id="lid-vazio" class="hidden text-center text-muted py-4 border rounded bg-light">Nenhuma pesquisa criada ainda. Toque em ➕ Nova pesquisa para começar.</div>
+        </div>
+
+
+        <!-- r238: PESQUISA DA BASE (inventariantes avaliam o supervisor) -->
+        <div id="pes-sub-bas" class="hidden">
+            <h6 class="fw-bold text-primary mb-1">👥 Pesquisa da Base</h6>
+            <div class="small text-muted mb-3">Os inventariantes avaliam o supervisor com quem mais trabalharam. Um link só, para mandar no WhatsApp. A pessoa entra com o Gmail para responder uma única vez, mas a resposta é <strong>anônima</strong>: o e-mail não fica gravado junto. O resultado de cada supervisor aparece a partir de 5 respostas.</div>
+
+            <!-- Configuração do login Google -->
+            <div class="border rounded p-2 mb-3 bg-light">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="small fw-bold" id="bas-cfg-status">Login Google: verificando...</span>
+                    <button type="button" class="btn btn-link btn-sm ms-auto p-0 fw-bold" onclick="document.getElementById('bas-cfg').classList.toggle('hidden')">⚙ Configurar</button>
+                </div>
+                <div id="bas-cfg" class="hidden mt-2">
+                    <label class="form-label small fw-bold text-primary mb-1" for="bas-cfg-id">ID do cliente Google (OAuth):</label>
+                    <input type="text" id="bas-cfg-id" class="form-control form-control-sm mb-2" placeholder="123456789-abc...apps.googleusercontent.com">
+                    <button type="button" class="btn btn-sm btn-primary fw-bold w-100" onclick="basSalvarConfig()">💾 Salvar</button>
+                    <div class="small text-muted mt-2">Configuração feita uma única vez, no Google Cloud. O passo a passo veio junto com a versão r238.</div>
+                </div>
+            </div>
+
+            <label class="form-label fw-bold text-primary mb-1 small">Pesquisa:</label>
+            <div class="d-flex gap-2 mb-2">
+                <select id="bas-sel" class="form-select" onchange="basCarregarDetalhe()"><option value="">Carregando...</option></select>
+                <button class="btn btn-outline-secondary fw-bold" type="button" title="Atualizar" onclick="basCarregarLista(document.getElementById('bas-sel').value)">🔄</button>
+            </div>
+            <button class="btn btn-outline-primary w-100 py-2 fw-bold mb-3" type="button" onclick="basAbrirNovo()">➕ Nova pesquisa</button>
+
+            <div id="bas-novo" class="hidden border rounded p-3 mb-3 bg-light shadow-sm">
+                <label class="form-label fw-bold text-primary mb-1 small" for="bas-novo-titulo">Título (ciclo):</label>
+                <input type="text" id="bas-novo-titulo" class="form-control form-control-sm mb-3" maxlength="150">
+                <div class="d-flex align-items-center mb-1">
+                    <label class="form-label fw-bold text-primary mb-0 small">Supervisores que aparecem na pesquisa:</label>
+                    <button type="button" class="btn btn-link btn-sm ms-auto p-0 fw-bold" onclick="basMarcarTodosNovo()">Marcar/desmarcar todos</button>
+                </div>
+                <div id="bas-novo-lista" class="border rounded bg-white p-2 mb-2" style="max-height: 280px; overflow-y: auto;"></div>
+                <div class="small text-muted mb-3">Na pesquisa aparece o nome reduzido (coluna "Reduzido" da aba Colaboradores), que é como a equipe conhece o supervisor.</div>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-primary w-100 fw-bold" id="bas-btn-criar" onclick="basCriar()">✅ Criar pesquisa</button>
+                    <button type="button" class="btn btn-outline-secondary w-100 fw-bold" onclick="document.getElementById('bas-novo').classList.add('hidden')">Cancelar</button>
+                </div>
+            </div>
+
+            <div id="bas-detalhe" class="hidden">
+                <div class="d-flex align-items-center flex-wrap gap-2 mb-2">
+                    <span class="fw-bold text-primary" id="bas-det-titulo"></span>
+                    <span class="badge" id="bas-det-status"></span>
+                    <span class="small text-muted ms-auto" id="bas-det-info"></span>
+                </div>
+                <label class="form-label small fw-bold text-primary mb-1" for="bas-link">Link da pesquisa:</label>
+                <div class="input-group input-group-sm mb-2">
+                    <input type="text" class="form-control" id="bas-link" readonly>
+                    <button type="button" class="btn btn-outline-secondary fw-bold" onclick="basCopiarLink()">📋 Copiar</button>
+                </div>
+                <button type="button" class="btn w-100 py-2 fw-bold mb-2 text-white" style="background:#25D366" onclick="basWhatsApp()">💬 Enviar no WhatsApp</button>
+                <button type="button" class="btn btn-primary w-100 py-2 fw-bold mb-2" onclick="basCarregarResultados()">📊 Ver resultados</button>
+                <button type="button" class="btn btn-outline-secondary w-100 py-2 fw-bold mb-3" id="bas-btn-status" onclick="basAlternarStatus()">🔒 Encerrar respostas</button>
+                <div id="bas-res" class="hidden"></div>
+            </div>
+
+            <div id="bas-vazio" class="hidden text-center text-muted py-4 border rounded bg-light">Nenhuma pesquisa criada ainda. Toque em ➕ Nova pesquisa para começar.</div>
         </div>
 
         </div>
@@ -5083,7 +5146,7 @@
     // Indicador de versao do script: elimina a duvida sobre se o
     // Apps Script publicado e realmente a versao mais recente.
     // ============================================================
-    const VERSAO_ESPERADA = '2026-12-09-r237';
+    const VERSAO_ESPERADA = '2026-12-15-r238';
 
     // r172: logo após uma publicação, o site (GitHub Pages, ~1 min) fica pronto antes do
     // servidor (robô do Apps Script, ~3 min). Se o servidor ainda está numa versão ANTERIOR,
@@ -5276,12 +5339,13 @@
 <script>
     // r200: sub-abas da aba Pessoas
     function pesSubAba(qual) {
-        ['diag', 'aval', 'lid'].forEach(q => {   // r237: + Pesquisa da Coordenação
+        ['diag', 'aval', 'lid', 'bas'].forEach(q => {   // r237: + Pesquisa da Coordenação | r238: + Pesquisa da Base
             document.getElementById('pes-sub-' + q).classList.toggle('hidden', q !== qual);
             document.getElementById('pes-subbtn-' + q).classList.toggle('active', q === qual);
         });
         if (qual === 'aval') avCarregar();
         if (qual === 'lid') lidCarregarLista(document.getElementById('lid-sel').value);
+        if (qual === 'bas') basCarregarLista(document.getElementById('bas-sel').value);
     }
     // r200: AVALIAÇÃO INTERNA DA EQUIPE — leitura das avaliações gravadas na Análise de Preparação
     const AV_ROT = {
@@ -6272,6 +6336,440 @@
             doc.save('Devolutiva_' + nome + '.pdf');
         } catch (e) { alert('⚠️ ' + e.message); }
         finally { btn.disabled = false; btn.textContent = '📄 Gerar PDF da devolutiva'; }
+    }
+</script>
+<!-- ############ r238: ABA PESSOAS — Pesquisa da Base (somente Diretor) ############ -->
+<!-- Bloco isolado: só funções com prefixo "bas". Reaproveita apenas as classes de estilo lid-* da r237. -->
+<style>
+    .bas-s1 { background: #E05252; } .bas-s2 { background: #F2A0A0; } .bas-s3 { background: #9ED36A; } .bas-s4 { background: #3a8000; }
+    .bas-alerta { border: 2px solid #E05252; background: #FFF5F5; border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+</style>
+<script>
+    const BAS_LIBS = {
+        jspdf: 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',
+        autotable: 'https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js'
+    };
+    const basLibs = {};
+    let basLista = [], basAtualId = '', basCand = null, basRes = null, basVisao = '', basAcaoEdit = null, basClientIdAtual = '';
+
+    function basMsg(res, padrao) { return (res && (res.erro || res.error)) || padrao; }
+    function basFmt(x) { return (x === null || x === undefined || isNaN(x)) ? '—' : (Math.round(x * 10) / 10).toFixed(1).replace('.', ','); }
+    function basPct(x) { return (x === null || x === undefined || isNaN(x)) ? '—' : basFmt(x) + '%'; }
+    function basSelo(f) { const c = f === 'Ponto forte' ? 'lid-f-forte' : (f === 'Atenção' ? 'lid-f-atencao' : (f === 'Prioridade' ? 'lid-f-prioridade' : '')); return f ? '<span class="lid-faixa ' + c + '">' + escaparHtml(f) + '</span>' : ''; }
+    function basDelta(a, b, suf, casas) {
+        if (a === null || a === undefined || b === null || b === undefined || isNaN(a) || isNaN(b)) return '';
+        const d = a - b, cls = Math.abs(d) < 0.05 ? 'lid-delta-zero' : (d > 0 ? 'lid-delta-pos' : 'lid-delta-neg');
+        return '<span class="' + cls + '" style="font-size:.72rem">' + (d > 0 ? '▲ +' : (d < 0 ? '▼ ' : '= ')) + (casas === 0 ? String(Math.round(d)) : basFmt(d)) + (suf || '') + '</span>';
+    }
+    function basDeltaTxt(a, b, suf, casas) {
+        if (a === null || a === undefined || b === null || b === undefined || isNaN(a) || isNaN(b)) return '—';
+        const d = a - b; return (d > 0 ? '+' : '') + (casas === 0 ? String(Math.round(d)) : basFmt(d)) + (suf || '');
+    }
+    function basUrlBase() { return window.location.href.split('?')[0].split('#')[0].replace(/[^\/]*$/, ''); }
+    function basLinkDe(id) { return basUrlBase() + 'base.html?p=' + id; }
+
+    // ---------------- Configuração ----------------
+    function basMostrarCfg(id) {
+        basClientIdAtual = id || '';
+        const st = document.getElementById('bas-cfg-status');
+        st.innerHTML = id ? 'Login Google: <span class="text-success">✅ configurado</span>' : 'Login Google: <span class="text-danger">⚠️ falta configurar (a pesquisa não abre sem isso)</span>';
+        document.getElementById('bas-cfg-id').value = id || '';
+        if (!id) document.getElementById('bas-cfg').classList.remove('hidden');
+    }
+    async function basSalvarConfig() {
+        const id = document.getElementById('bas-cfg-id').value.trim();
+        try {
+            const res = await chamarApi({ action: 'basSalvarConfig', clientId: id });
+            if (!res.ok) throw new Error(basMsg(res, 'Não foi possível salvar.'));
+            basMostrarCfg(res.clientId);
+            document.getElementById('bas-cfg').classList.add('hidden');
+            alert('✅ Login Google configurado.');
+        } catch (e) { alert('⚠️ ' + e.message); }
+    }
+
+    // ---------------- Lista e detalhe ----------------
+    async function basCarregarLista(manterId) {
+        const sel = document.getElementById('bas-sel');
+        sel.innerHTML = '<option value="">Carregando...</option>';
+        try {
+            const res = await chamarApi({ action: 'basListar' });
+            if (!res.ok) throw new Error(basMsg(res, 'Não foi possível listar as pesquisas.'));
+            basMostrarCfg(res.clientId);
+            basLista = res.pesquisas || [];
+            document.getElementById('bas-vazio').classList.toggle('hidden', basLista.length > 0);
+            if (!basLista.length) { sel.innerHTML = '<option value="">Nenhuma pesquisa</option>'; document.getElementById('bas-detalhe').classList.add('hidden'); return; }
+            sel.innerHTML = basLista.map(d => '<option value="' + escaparHtml(d.id) + '">' + escaparHtml(d.titulo + ' — ' + d.respostas + ' resp.' + (d.status !== 'ABERTO' ? ' (encerrada)' : '')) + '</option>').join('');
+            sel.value = (manterId && basLista.some(d => d.id === manterId)) ? manterId : basLista[0].id;
+            basCarregarDetalhe();
+        } catch (e) { sel.innerHTML = '<option value="">Erro ao carregar</option>'; alert('⚠️ ' + e.message); }
+    }
+    function basCarregarDetalhe() {
+        const id = document.getElementById('bas-sel').value;
+        const d = basLista.find(x => x.id === id);
+        document.getElementById('bas-res').classList.add('hidden');
+        basRes = null;
+        if (!d) { document.getElementById('bas-detalhe').classList.add('hidden'); return; }
+        basAtualId = id;
+        document.getElementById('bas-detalhe').classList.remove('hidden');
+        document.getElementById('bas-det-titulo').textContent = d.titulo;
+        const st = document.getElementById('bas-det-status');
+        st.textContent = d.status === 'ABERTO' ? 'Recebendo respostas' : 'Encerrada';
+        st.className = 'badge ' + (d.status === 'ABERTO' ? 'bg-success' : 'bg-secondary');
+        document.getElementById('bas-det-info').textContent = d.respostas + ' respostas · ' + d.supervisores + ' supervisores · criada em ' + d.criadoEm;
+        document.getElementById('bas-link').value = basLinkDe(id);
+        document.getElementById('bas-btn-status').textContent = d.status === 'ABERTO' ? '🔒 Encerrar respostas' : '🔓 Reabrir respostas';
+    }
+    async function basCopiarLink() {
+        const inp = document.getElementById('bas-link');
+        try { await navigator.clipboard.writeText(inp.value); alert('✅ Link copiado.'); }
+        catch (e) { inp.select(); document.execCommand('copy'); alert('✅ Link copiado.'); }
+    }
+    function basWhatsApp() {
+        if (!basClientIdAtual && !confirm('O login Google ainda não está configurado: quem abrir o link não vai conseguir responder. Enviar mesmo assim?')) return;
+        const msg = 'Olá! 👋 A *Formula Code* quer saber como é trabalhar com os nossos supervisores.\n\n' +
+            '✅ É rápido: uns 3 minutos.\n🔒 Ninguém vai saber o que você respondeu.\n\nResponda aqui: ' + document.getElementById('bas-link').value + '\n\nMuito obrigado! 💚';
+        window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
+    }
+    async function basAlternarStatus() {
+        const d = basLista.find(x => x.id === basAtualId); if (!d) return;
+        const novo = d.status === 'ABERTO' ? 'ENCERRADO' : 'ABERTO';
+        if (!confirm(novo === 'ENCERRADO' ? 'Encerrar as respostas? O link deixa de aceitar respostas (dá para reabrir depois).' : 'Reabrir as respostas?')) return;
+        try {
+            const res = await chamarApi({ action: 'basAlterarStatus', id: d.id, status: novo });
+            if (!res.ok) throw new Error(basMsg(res, 'Não foi possível alterar.'));
+            await basCarregarLista(d.id);
+        } catch (e) { alert('⚠️ ' + e.message); }
+    }
+
+    // ---------------- Nova pesquisa ----------------
+    async function basAbrirNovo() {
+        document.getElementById('bas-novo').classList.remove('hidden');
+        const h = new Date();
+        document.getElementById('bas-novo-titulo').value = 'Pesquisa da Base — ' + (h.getMonth() < 6 ? '1º sem' : '2º sem') + '/' + h.getFullYear();
+        const box = document.getElementById('bas-novo-lista');
+        box.innerHTML = '<div class="text-muted small p-1">Carregando supervisores...</div>';
+        try {
+            const res = await chamarApi({ action: 'basCandidatos' });
+            if (!res.ok) throw new Error(basMsg(res, 'Não foi possível carregar os supervisores.'));
+            box.innerHTML = (res.supervisores || []).map(s =>
+                '<label class="d-flex align-items-start gap-2 p-1 border-bottom" style="cursor:pointer;"><input type="checkbox" class="form-check-input mt-1 bas-chk-novo" value="' + escaparHtml(s.cpf) + '" checked>' +
+                '<span><span class="fw-bold">' + escaparHtml(s.apelido) + '</span>' + (s.apelido !== s.nome ? '<br><span class="text-muted" style="font-size:.78rem">' + escaparHtml(s.nome) + '</span>' : '') + '</span></label>').join('')
+                || '<div class="text-muted small p-1">Nenhum colaborador com perfil Supervisor.</div>';
+        } catch (e) { box.innerHTML = '<div class="text-danger small p-1">' + escaparHtml(e.message) + '</div>'; }
+    }
+    function basMarcarTodosNovo() { const c = Array.from(document.querySelectorAll('.bas-chk-novo')); const m = c.some(x => !x.checked); c.forEach(x => { x.checked = m; }); }
+    async function basCriar() {
+        const titulo = document.getElementById('bas-novo-titulo').value.trim();
+        const cpfs = Array.from(document.querySelectorAll('.bas-chk-novo:checked')).map(c => c.value);
+        if (!titulo) return alert('Informe um título.');
+        if (!cpfs.length) return alert('Marque pelo menos um supervisor.');
+        const btn = document.getElementById('bas-btn-criar'); btn.disabled = true; btn.textContent = '⏳ Criando...';
+        try {
+            const res = await chamarApi({ action: 'basCriar', titulo: titulo, cpfs: cpfs });
+            if (!res.ok) throw new Error(basMsg(res, 'Não foi possível criar.'));
+            document.getElementById('bas-novo').classList.add('hidden');
+            await basCarregarLista(res.id);
+            alert('✅ ' + res.mensagem + '\n\nAgora toque em 💬 Enviar no WhatsApp ou copie o link.');
+        } catch (e) { alert('⚠️ ' + e.message); }
+        finally { btn.disabled = false; btn.textContent = '✅ Criar pesquisa'; }
+    }
+
+    // ---------------- Resultados ----------------
+    async function basCarregarResultados(manterVisao) {
+        const box = document.getElementById('bas-res');
+        box.classList.remove('hidden');
+        box.innerHTML = '<div class="text-center text-muted small py-3">Carregando resultados...</div>';
+        try {
+            const res = await chamarApi({ action: 'basResultados', id: basAtualId });
+            if (!res.ok) throw new Error(basMsg(res, 'Não foi possível carregar os resultados.'));
+            basRes = res;
+            basVisao = manterVisao && res.porSup.some(s => s.cpf === manterVisao) ? manterVisao : '';
+            basRender();
+        } catch (e) { box.innerHTML = '<div class="text-center text-danger small py-3">' + escaparHtml(e.message) + '</div>'; }
+    }
+    function basSupAtual() { return basVisao ? basRes.porSup.find(s => s.cpf === basVisao) : null; }
+    function basBarra(it) {
+        const seg = (k, v) => v > 0 ? '<div class="bas-s' + k + '" style="width:' + v + '%">' + (v >= 12 ? Math.round(v) + '%' : '') + '</div>' : '';
+        return '<div class="lid-barra" role="img" aria-label="' + escaparHtml(it.chave + ': ' + basRes.definicoes.escala.map((e, k) => e + ' ' + basPct(it.pcts[k])).join(', ')) + '">' +
+            seg(1, it.pcts[0]) + seg(2, it.pcts[1]) + seg(3, it.pcts[2]) + seg(4, it.pcts[3]) + '</div>';
+    }
+    function basTabelaItens(g, ant) {
+        return '<div class="table-responsive"><table class="table table-sm align-middle mb-1" style="font-size:.82rem"><thead class="table-light"><tr>' +
+            '<th>Pergunta</th><th>Nunca · Poucas vezes · Muitas vezes · Sempre</th><th class="text-center">Favorável</th><th class="text-center">Leitura</th></tr></thead><tbody>' +
+            g.itens.map(it => '<tr><td style="min-width:150px"><div class="fw-bold" style="font-size:.82rem">' + (it.i + 1) + '. ' + escaparHtml(it.chave) + '</div><div class="text-muted" style="font-size:.72rem">' + escaparHtml(it.texto) + '</div></td>' +
+                '<td style="width:45%">' + basBarra(it) + '</td><td class="text-center fw-bold">' + basPct(it.fav) + '<div>' + basDelta(it.fav, ant ? ant.itens[it.i].fav : null, ' pp') + '</div></td>' +
+                '<td class="text-center">' + basSelo(it.faixa) + '</td></tr>').join('') + '</tbody></table></div>' +
+            '<div class="small text-muted">Favorável = Muitas vezes + Sempre. ▲▼ = variação em relação ao ciclo anterior (pp = pontos percentuais).</div>';
+    }
+    function basKpi(valor, rotulo, sub) { return '<div class="col-6 col-md-3"><div class="lid-kpi"><div class="v">' + valor + '</div><div class="r">' + rotulo + '</div><div class="s">' + (sub || '') + '</div></div></div>'; }
+    function basTres(t) { return t.sim + ' sim · ' + t.tantoFaz + ' tanto faz · ' + t.nao + ' não'; }
+
+    function basRender() {
+        const R = basRes;
+        let h = '<div class="d-flex align-items-center flex-wrap gap-2 mb-2"><h6 class="fw-bold text-primary mb-0">📊 Resultados — ' + escaparHtml(R.pesquisa.titulo) + '</h6></div>';
+        h += '<div class="small text-muted mb-2">' + R.respondentes + ' respostas' + (R.anterior ? ' · Comparação com: <strong>' + escaparHtml(R.anterior.titulo) + '</strong> (' + R.anterior.respondentes + ' respostas)' : ' · Primeiro ciclo (sem comparação)') + '</div>';
+        h += '<label class="form-label small fw-bold text-primary mb-1" for="bas-visao">Ver:</label><select class="form-select form-select-sm mb-3" id="bas-visao" onchange="basVisao=this.value;basRender()">' +
+            '<option value="">📋 Visão geral (todos os supervisores)</option>' +
+            R.porSup.map(s => '<option value="' + escaparHtml(s.cpf) + '"' + (s.cpf === basVisao ? ' selected' : '') + '>👤 ' + escaparHtml(s.nome) + ' — ' + s.respondentes + ' resp.' + (s.liberado ? '' : ' (menos de ' + R.minimo + ')') + '</option>').join('') + '</select>';
+        if (R.alertas.total) {
+            h += '<div class="bas-alerta"><div class="fw-bold text-danger mb-1">🚨 Alertas de desrespeito: ' + R.alertas.total + ' pessoa(s)</div>' +
+                '<div class="small mb-1">' + R.alertas.porQuem.map(x => escaparHtml(x.quem) + ': <strong>' + x.qtd + '</strong>').join(' · ') + '</div>' +
+                (R.alertas.relatos.length ? '<div class="small fw-bold mt-2">Relatos (sem nome e sem data):</div>' + R.alertas.relatos.map(t => '<div class="lid-coment">' + escaparHtml(t) + '</div>').join('') : '') +
+                '<div class="small text-muted mt-2">Os alertas aparecem sempre, mesmo com poucas respostas, porque são um canal de proteção. Não vão para o PDF de devolutiva do supervisor.</div></div>';
+        }
+        const s = basSupAtual();
+        h += s ? basHtmlSupervisor(s) : basHtmlGeral();
+        h += '<div class="lid-bloco"><h6>📋 Plano de ação — ' + escaparHtml(s ? s.nome : 'geral') + ' <span class="small text-muted fw-normal">(todos os ciclos)</span></h6><div id="bas-acoes"></div></div>';
+        const libPdf = s ? s.liberado : R.liberado;
+        h += '<div class="lid-bloco"><h6>📄 PDF ' + (s ? 'da devolutiva — ' + escaparHtml(s.nome) : 'da visão geral') + '</h6>' +
+            (libPdf ? '<div class="small text-muted mb-2">' + (s ? 'Resultado deste supervisor para a conversa de devolutiva. Sem alertas e sem identificação de quem respondeu.' : 'Indicadores gerais, ranking dos supervisores, perguntas, alertas (só a contagem), análise e plano de ação.') + '</div>' +
+                (s ? '<label class="small d-flex align-items-center gap-2 mb-2"><input type="checkbox" class="form-check-input mt-0" id="bas-pdf-coment"> Incluir os comentários na íntegra (pode permitir reconhecer o autor pelo jeito de escrever)</label>' : '') +
+                '<button type="button" class="btn btn-primary w-100 fw-bold" id="bas-btn-pdf" onclick="basExportarPDF()">📄 Gerar PDF</button>'
+                : '<div class="small text-muted">Disponível a partir de ' + R.minimo + ' respostas.</div>') + '</div>';
+        document.getElementById('bas-res').innerHTML = h;
+        basRenderAcoes();
+    }
+
+    function basHtmlGeral() {
+        const R = basRes, g = R.geral, A = R.geralAnterior;
+        if (!R.liberado) return '<div class="alert alert-warning small">Os resultados aparecem a partir de <strong>' + R.minimo + ' respostas</strong>. Até agora: ' + R.respondentes + '.</div>';
+        let h = '<div class="row g-2 mb-3">' +
+            basKpi(R.respondentes, 'Respostas', '') +
+            basKpi(basPct(g.indice), 'Índice de Liderança', basSelo(g.faixaIndice) + ' ' + basDelta(g.indice, A ? A.indice : null, ' pp')) +
+            basKpi(basPct(g.voltaria.pctSim), 'Voltariam a trabalhar com o supervisor', basTres(g.voltaria)) +
+            basKpi(basPct(g.indica.pctSim), 'Indicariam a Formula Code', basTres(g.indica) + ' ' + basDelta(g.indica.pctSim, A ? A.indica.pctSim : null, ' pp')) + '</div>';
+        const ranking = R.porSup.slice().sort((a, b) => (b.liberado - a.liberado) || ((b.grupo ? b.grupo.indice : -1) - (a.grupo ? a.grupo.indice : -1)));
+        h += '<div class="lid-bloco"><h6>🏅 Supervisores</h6><div class="table-responsive"><table class="table table-sm align-middle mb-1" style="font-size:.82rem"><thead class="table-light"><tr>' +
+            '<th>Supervisor</th><th class="text-center">Respostas</th><th class="text-center">Índice</th><th class="text-center">Leitura</th><th class="text-center">Voltariam</th><th></th></tr></thead><tbody>' +
+            ranking.map(s => '<tr><td class="fw-bold">' + escaparHtml(s.nome) + '</td><td class="text-center">' + s.respondentes + '</td>' +
+                (s.liberado ? '<td class="text-center fw-bold">' + basPct(s.grupo.indice) + '<div>' + basDelta(s.grupo.indice, s.anterior ? s.anterior.indice : null, ' pp') + '</div></td><td class="text-center">' + basSelo(s.grupo.faixaIndice) + '</td><td class="text-center">' + basPct(s.grupo.voltaria.pctSim) + '</td>'
+                    : '<td colspan="3" class="text-center text-muted">menos de ' + R.minimo + ' respostas</td>') +
+                '<td class="text-center"><button type="button" class="btn btn-sm btn-outline-primary py-0" onclick="basVisao=\'' + escaparHtml(s.cpf) + '\';basRender()">Abrir</button></td></tr>').join('') +
+            '</tbody></table></div></div>';
+        h += '<div class="lid-bloco"><h6>Perguntas — todos os supervisores juntos</h6>' + basTabelaItens(g, A) + '</div>';
+        h += '<div class="lid-bloco" id="bas-bloco-analise">' + basHtmlAnalise(null) + '</div>';
+        return h;
+    }
+
+    function basHtmlSupervisor(s) {
+        const R = basRes;
+        if (!s.liberado) return '<div class="alert alert-warning small">O resultado de <strong>' + escaparHtml(s.nome) + '</strong> aparece a partir de <strong>' + R.minimo + ' respostas</strong> (hoje: ' + s.respondentes + '). Com menos que isso, daria para adivinhar quem respondeu.</div>';
+        const g = s.grupo, A = s.anterior;
+        let h = '<div class="row g-2 mb-3">' +
+            basKpi(s.respondentes, 'Respostas', '') +
+            basKpi(basPct(g.indice), 'Índice de Liderança', basSelo(g.faixaIndice) + ' ' + basDelta(g.indice, A ? A.indice : null, ' pp')) +
+            basKpi(basPct(g.voltaria.pctSim), 'Voltariam a trabalhar com ' + escaparHtml(s.nome), basTres(g.voltaria) + ' ' + basDelta(g.voltaria.pctSim, A ? A.voltaria.pctSim : null, ' pp')) +
+            basKpi(R.geral ? basPct(R.geral.indice) : '—', 'Média de todos', 'Índice geral da pesquisa') + '</div>';
+        h += '<div class="lid-bloco"><h6>Perguntas</h6>' + basTabelaItens(g, A) + '</div>';
+        const nomeIt = i => escaparHtml(g.itens[i].chave) + ' <span class="text-muted">(' + basPct(g.itens[i].fav) + ')</span>';
+        h += '<div class="row g-2 mb-3"><div class="col-md-6"><div class="lid-bloco h-100 mb-0"><h6>💪 Pontos fortes</h6><ol class="small mb-0">' + g.fortes.map(i => '<li>' + nomeIt(i) + '</li>').join('') + '</ol></div></div>' +
+            '<div class="col-md-6"><div class="lid-bloco h-100 mb-0"><h6>⚠️ Pontos de atenção</h6>' + (g.atencao.length ? '<ol class="small mb-0">' + g.atencao.map(i => '<li>' + nomeIt(i) + '</li>').join('') + '</ol>' : '<div class="small text-muted">Nenhuma pergunta abaixo de 75% favorável.</div>') + '</div></div></div>';
+        h += '<div class="lid-bloco" id="bas-bloco-analise">' + basHtmlAnalise(s) + '</div>';
+        h += '<div class="lid-bloco"><h6>💬 Comentários na íntegra <span class="small text-muted fw-normal">(sem nome e sem data, em ordem alfabética)</span></h6>' +
+            [['bom', R.definicoes.textos.bom], ['melhorar', R.definicoes.textos.melhorar]].map(([k, t]) => {
+                const l = s.comentarios[k] || [];
+                return '<div class="fw-bold small mt-2">' + escaparHtml(t) + ' <span class="text-muted fw-normal">(' + l.length + ')</span></div>' +
+                    (l.length ? l.map(c => '<div class="lid-coment">' + escaparHtml(c) + '</div>').join('') : '<div class="small text-muted">Sem comentários.</div>');
+            }).join('') + '</div>';
+        return h;
+    }
+
+    // ---------------- Análise (IA) ----------------
+    function basAnaliseDoSup(an, s) {
+        if (!an || !s) return null;
+        const alvo = s.nome.trim().toLowerCase();
+        return (an.supervisores || []).find(x => x.supervisor.trim().toLowerCase() === alvo) || null;
+    }
+    function basHtmlAnalise(s) {
+        const an = basRes.analise;
+        let h = '<div class="d-flex align-items-center flex-wrap gap-2 mb-2"><h6 class="mb-0">🤖 Análise ' + (s ? 'de ' + escaparHtml(s.nome) : 'geral') + '</h6>' +
+            '<button type="button" class="btn btn-sm btn-outline-primary ms-auto fw-bold" id="bas-btn-analise" onclick="basGerarAnalise()"' + (basRes.liberado ? '' : ' disabled') + '>' + (an ? '↻ Gerar de novo' : '✨ Gerar análise') + '</button></div>';
+        if (!an) return h + '<div class="small text-muted">A análise resume os números e agrupa os comentários por tema (geral e por supervisor), sem indicar quem disse o quê. Fica salva.</div>';
+        h += '<div class="small text-muted mb-2">Gerada em ' + escaparHtml(basRes.analiseEm || '') + (an.origem === 'automatica' ? ' · análise automática (a IA não pôde ser usada' + (an.motivo ? ': ' + escaparHtml(an.motivo) : '') + ')' : ' · com IA') + '</div>';
+        const recs = (l, comPlano) => (l || []).map((r, i) => '<div class="small border-bottom py-1 d-flex gap-2 align-items-start"><div class="flex-grow-1"><strong>' + (i + 1) + '.</strong> ' + escaparHtml(r.acao) +
+            '<div class="text-muted" style="font-size:.75rem">Base: ' + escaparHtml(r.base) + '</div></div>' +
+            (comPlano ? '<button type="button" class="btn btn-sm btn-outline-success py-0" title="Levar para o plano de ação" data-acao="' + escaparHtml(r.acao) + '" data-base="' + escaparHtml(r.base) + '" onclick="basAcaoDaRecomendacao(this)">➕ Plano</button>' : '') + '</div>').join('');
+        if (!s) {
+            h += (an.resumo || []).map(p => '<p class="small mb-2">' + escaparHtml(p) + '</p>').join('');
+            if ((an.recomendacoesGerais || []).length) h += '<div class="fw-bold small mt-2">Recomendações gerais</div>' + recs(an.recomendacoesGerais, true);
+            if (an.observacao) h += '<div class="small text-muted mt-2">' + escaparHtml(an.observacao) + '</div>';
+            return h;
+        }
+        const a = basAnaliseDoSup(an, s);
+        if (!a) return h + '<div class="small text-muted">A análise salva não tem leitura deste supervisor (ele não tinha ' + basRes.minimo + ' respostas quando foi gerada). Gere de novo.</div>';
+        h += '<p class="small mb-2">' + escaparHtml(a.leitura) + '</p>';
+        if (a.temas.length) h += '<div class="fw-bold small mb-1">Temas dos comentários</div>' + a.temas.map(t => '<div class="lid-tema ' + escaparHtml(t.sentido) + '"><span class="small fw-bold">' + escaparHtml(t.tema) + '</span> <span class="small text-muted">· ' + escaparHtml(t.sentido) + ' · ' + t.mencoes + ' menç' + (t.mencoes === 1 ? 'ão' : 'ões') + '</span></div>').join('');
+        if (a.recomendacoes.length) h += '<div class="fw-bold small mt-2">Recomendações</div>' + recs(a.recomendacoes, true);
+        return h;
+    }
+    async function basGerarAnalise() {
+        const btn = document.getElementById('bas-btn-analise');
+        if (basRes.analise && !confirm('Gerar a análise de novo? A anterior será substituída.')) return;
+        btn.disabled = true; btn.textContent = '⏳ Gerando (até 1 minuto)...';
+        try {
+            const res = await chamarApi({ action: 'basGerarAnalise', id: basRes.pesquisa.id });
+            if (!res.ok) throw new Error(basMsg(res, 'Não foi possível gerar a análise.'));
+            basRes.analise = res.analise; basRes.analiseEm = res.analiseEm;
+            document.getElementById('bas-bloco-analise').innerHTML = basHtmlAnalise(basSupAtual());
+        } catch (e) { alert('⚠️ ' + e.message); btn.disabled = false; btn.textContent = basRes.analise ? '↻ Gerar de novo' : '✨ Gerar análise'; }
+    }
+
+    // ---------------- Plano de ação ----------------
+    function basHojeISO() { const h = new Date(); return h.getFullYear() + '-' + String(h.getMonth() + 1).padStart(2, '0') + '-' + String(h.getDate()).padStart(2, '0'); }
+    function basPrazoBR(iso) { const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? m[3] + '/' + m[2] + '/' + m[1] : (iso || '—'); }
+    function basAtrasada(a) { return a.prazo && a.status !== 'Concluída' && a.prazo < basHojeISO(); }
+    function basAcoesVisiveis() { return (basRes.acoes || []).filter(a => a.supCpf === (basVisao || '')); }
+    function basRenderAcoes() {
+        const box = document.getElementById('bas-acoes'); if (!box) return;
+        const L = basAcoesVisiveis(), D = basRes.definicoes, e = basAcaoEdit || {};
+        let h = L.length ? '<div class="table-responsive"><table class="table table-sm table-bordered align-middle mb-2" style="font-size:.8rem"><thead class="table-light"><tr><th>Ação</th><th>Tema</th><th>Responsável</th><th>Prazo</th><th>Situação</th><th>Ciclo</th><th style="width:78px"></th></tr></thead><tbody>' +
+            L.map(a => '<tr class="' + (basAtrasada(a) ? 'lid-atrasada' : '') + '"><td>' + escaparHtml(a.acao) + (a.obs ? '<div class="text-muted" style="font-size:.72rem">' + escaparHtml(a.obs) + '</div>' : '') + '</td><td>' + escaparHtml(a.tema || '—') + '</td><td>' + escaparHtml(a.responsavel || '—') + '</td>' +
+                '<td class="text-nowrap">' + basPrazoBR(a.prazo) + (basAtrasada(a) ? '<div class="text-danger fw-bold" style="font-size:.7rem">atrasada</div>' : '') + '</td>' +
+                '<td><select class="form-select form-select-sm" style="min-width:120px" aria-label="Situação" onchange="basMudarStatusAcao(\'' + escaparHtml(a.id) + '\', this.value)">' + D.statusAcao.map(x => '<option' + (x === a.status ? ' selected' : '') + '>' + x + '</option>').join('') + '</select></td>' +
+                '<td style="font-size:.72rem">' + escaparHtml(a.ciclo) + '</td><td class="text-center text-nowrap"><button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1" title="Editar" onclick="basEditarAcao(\'' + escaparHtml(a.id) + '\')">✏️</button> ' +
+                '<button type="button" class="btn btn-sm btn-outline-danger py-0 px-1" title="Excluir" onclick="basExcluirAcao(\'' + escaparHtml(a.id) + '\')">🗑</button></td></tr>').join('') + '</tbody></table></div>'
+            : '<div class="small text-muted mb-2">Nenhuma ação registrada ainda.</div>';
+        h += '<div class="border rounded p-2 bg-light" id="bas-form-acao"><div class="small fw-bold text-primary mb-1">' + (e.id ? '✏️ Editar ação' : '➕ Nova ação') + '</div>' +
+            '<textarea class="form-control form-control-sm mb-2" id="bas-a-acao" rows="2" maxlength="500" placeholder="O que será feito?">' + escaparHtml(e.acao || '') + '</textarea><div class="row g-2 mb-2">' +
+            '<div class="col-6 col-md-3"><input class="form-control form-control-sm" id="bas-a-tema" list="bas-temas" maxlength="120" placeholder="Tema" value="' + escaparHtml(e.tema || '') + '"><datalist id="bas-temas">' + D.itens.map(t => '<option value="' + escaparHtml(t.k) + '">').join('') + '</datalist></div>' +
+            '<div class="col-6 col-md-3"><input class="form-control form-control-sm" id="bas-a-resp" maxlength="120" placeholder="Responsável" value="' + escaparHtml(e.responsavel || '') + '"></div>' +
+            '<div class="col-6 col-md-3"><input type="date" class="form-control form-control-sm" id="bas-a-prazo" aria-label="Prazo" value="' + escaparHtml(e.prazo || '') + '"></div>' +
+            '<div class="col-6 col-md-3"><select class="form-select form-select-sm" id="bas-a-status" aria-label="Situação">' + D.statusAcao.map(x => '<option' + (x === (e.status || 'A fazer') ? ' selected' : '') + '>' + x + '</option>').join('') + '</select></div></div>' +
+            '<input class="form-control form-control-sm mb-2" id="bas-a-obs" maxlength="500" placeholder="Observação (opcional)" value="' + escaparHtml(e.obs || '') + '">' +
+            '<div class="d-flex gap-2"><button type="button" class="btn btn-sm btn-primary fw-bold w-100" id="bas-btn-acao" onclick="basSalvarAcao()">💾 Salvar ação</button>' +
+            (e.id || e.acao ? '<button type="button" class="btn btn-sm btn-outline-secondary fw-bold w-100" onclick="basAcaoEdit=null;basRenderAcoes()">Cancelar</button>' : '') + '</div></div>';
+        box.innerHTML = h;
+    }
+    function basEditarAcao(id) { basAcaoEdit = Object.assign({}, (basRes.acoes || []).find(a => a.id === id)); basRenderAcoes(); document.getElementById('bas-form-acao').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    function basAcaoDaRecomendacao(btn) { basAcaoEdit = { acao: btn.dataset.acao, obs: 'Base: ' + btn.dataset.base, status: 'A fazer' }; basRenderAcoes(); document.getElementById('bas-form-acao').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    async function basRecarregarAcoes() { const res = await chamarApi({ action: 'basResultados', id: basRes.pesquisa.id }); if (res.ok) basRes.acoes = res.acoes; basRenderAcoes(); }
+    async function basSalvarAcao() {
+        const a = { id: (basAcaoEdit && basAcaoEdit.id) || '', supCpf: basVisao || '', acao: document.getElementById('bas-a-acao').value.trim(), tema: document.getElementById('bas-a-tema').value.trim(),
+                    responsavel: document.getElementById('bas-a-resp').value.trim(), prazo: document.getElementById('bas-a-prazo').value, status: document.getElementById('bas-a-status').value, obs: document.getElementById('bas-a-obs').value.trim() };
+        if (!a.acao) return alert('Descreva a ação.');
+        const btn = document.getElementById('bas-btn-acao'); btn.disabled = true; btn.textContent = '⏳ Salvando...';
+        try {
+            const res = await chamarApi({ action: 'basAcaoSalvar', id: basRes.pesquisa.id, acao: a });
+            if (!res.ok) throw new Error(basMsg(res, 'Não foi possível salvar.'));
+            basAcaoEdit = null; await basRecarregarAcoes();
+        } catch (e) { alert('⚠️ ' + e.message); btn.disabled = false; btn.textContent = '💾 Salvar ação'; }
+    }
+    async function basMudarStatusAcao(id, status) {
+        const a = (basRes.acoes || []).find(x => x.id === id); if (!a) return;
+        try {
+            const res = await chamarApi({ action: 'basAcaoSalvar', id: basRes.pesquisa.id, acao: Object.assign({}, a, { status: status }) });
+            if (!res.ok) throw new Error(basMsg(res, 'Não foi possível salvar.'));
+            a.status = status; basRenderAcoes();
+        } catch (e) { alert('⚠️ ' + e.message); basRenderAcoes(); }
+    }
+    async function basExcluirAcao(id) {
+        const a = (basRes.acoes || []).find(x => x.id === id); if (!a) return;
+        if (!confirm('Excluir a ação "' + a.acao + '"? Não dá para desfazer.')) return;
+        try { const res = await chamarApi({ action: 'basAcaoExcluir', acaoId: id }); if (!res.ok) throw new Error(basMsg(res, 'Não foi possível excluir.')); await basRecarregarAcoes(); }
+        catch (e) { alert('⚠️ ' + e.message); }
+    }
+
+    // ---------------- PDF ----------------
+    function basCarregarLib(nome) {
+        if (basLibs[nome]) return basLibs[nome];
+        basLibs[nome] = new Promise((ok, erro) => {
+            const sc = document.createElement('script'); sc.src = BAS_LIBS[nome]; sc.onload = ok;
+            sc.onerror = () => { delete basLibs[nome]; erro(new Error('Não foi possível carregar a biblioteca do PDF. Verifique a internet.')); };
+            document.head.appendChild(sc);
+        });
+        return basLibs[nome];
+    }
+    function basSanear(t) { return String(t === null || t === undefined ? '' : t).replace(/−/g, '-').replace(/[  ]/g, ' ').replace(/[^\x00-\xFF—–•’‘“”…]/g, ''); }
+    async function basExportarPDF() {
+        const btn = document.getElementById('bas-btn-pdf'); btn.disabled = true; btn.textContent = '⏳ Gerando PDF...';
+        try {
+            await basCarregarLib('jspdf'); await basCarregarLib('autotable');
+            const R = basRes, s = basSupAtual(), D = R.definicoes;
+            const g = s ? s.grupo : R.geral, A = s ? s.anterior : R.geralAnterior;
+            const comComent = s && document.getElementById('bas-pdf-coment') && document.getElementById('bas-pdf-coment').checked;
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+            const txt0 = doc.text.bind(doc), quebra0 = doc.splitTextToSize.bind(doc), tab0 = doc.autoTable.bind(doc);
+            doc.text = (t, ...r) => txt0(Array.isArray(t) ? t.map(basSanear) : basSanear(t), ...r);
+            doc.splitTextToSize = (t, ...r) => quebra0(basSanear(t), ...r);
+            doc.autoTable = o => tab0(Object.assign({}, o, { head: (o.head || []).map(l => l.map(basSanear)), body: (o.body || []).map(l => l.map(basSanear)) }));
+            const W = 210, H = 297, M = 16, LW = W - 2 * M;
+            let y;
+            doc.setFillColor(0, 21, 40); doc.rect(0, 0, W, 28, 'F');
+            const logo = document.querySelector('.fc-logo-faixa img');
+            if (logo && logo.naturalWidth) { const raz = logo.naturalWidth / logo.naturalHeight; let lw = 13 * raz, lh = 13; if (lw > 58) { lw = 58; lh = 58 / raz; } try { doc.addImage(logo.src, 'PNG', M, 14 - lh / 2, lw, lh); } catch (eL) {} }
+            doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(12.5); doc.text('Pessoas — Formula Code', W - M, 13, { align: 'right' });
+            doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.text(s ? 'Pesquisa da Base — devolutiva do supervisor' : 'Pesquisa da Base — visão geral', W - M, 19, { align: 'right' });
+            y = 38;
+            const nova = hh => { if (y + hh > H - 16) { doc.addPage(); y = 18; } };
+            const titulo = (t, tam) => { nova(12); doc.setFont('helvetica', 'bold'); doc.setFontSize(tam || 12); doc.setTextColor(0, 21, 40); const l = doc.splitTextToSize(t, LW); doc.text(l, M, y); y += l.length * (tam ? tam * 0.45 : 5.4) + 2; };
+            const par = (t, tam, cor) => { doc.setFont('helvetica', 'normal'); doc.setFontSize(tam || 9.6); doc.setTextColor.apply(doc, cor || [31, 43, 56]); doc.splitTextToSize(t, LW).forEach(l => { nova(5); doc.text(l, M, y); y += (tam || 9.6) * 0.5; }); y += 2; };
+            const tabela = (cab, linhas, col) => { doc.autoTable({ startY: y, head: [cab], body: linhas, margin: { left: M, right: M }, theme: 'grid',
+                styles: { font: 'helvetica', fontSize: 8.4, cellPadding: 1.6, textColor: [31, 43, 56], lineColor: [230, 234, 240], lineWidth: 0.2 },
+                headStyles: { fillColor: [0, 21, 40], textColor: 255, fontStyle: 'bold' }, alternateRowStyles: { fillColor: [247, 249, 252] }, columnStyles: col || {} }); y = doc.lastAutoTable.finalY + 6; };
+            titulo(s ? R.pesquisa.titulo + ' — ' + s.nome : R.pesquisa.titulo, 15);
+            par((s ? s.respondentes : R.respondentes) + ' respostas' + (R.anterior ? ' · Comparação com: ' + R.anterior.titulo : '') + ' · Gerado em ' + new Date().toLocaleDateString('pt-BR') + ' · Pesquisa anônima.', 9, [107, 123, 141]);
+            titulo('Indicadores');
+            const lin = [['Índice de Liderança (% de Muitas vezes + Sempre)', basPct(g.indice), g.faixaIndice, A ? basPct(A.indice) : '—', A ? basDeltaTxt(g.indice, A.indice, ' pp') : '—'],
+                         ['Gostariam de trabalhar de novo com ' + (s ? s.nome : 'o supervisor'), basPct(g.voltaria.pctSim) + ' (' + basTres(g.voltaria) + ')', '', A ? basPct(A.voltaria.pctSim) : '—', A ? basDeltaTxt(g.voltaria.pctSim, A.voltaria.pctSim, ' pp') : '—']];
+            if (!s) lin.push(['Indicariam a Formula Code', basPct(g.indica.pctSim) + ' (' + basTres(g.indica) + ')', '', A ? basPct(A.indica.pctSim) : '—', A ? basDeltaTxt(g.indica.pctSim, A.indica.pctSim, ' pp') : '—']);
+            else if (R.geral) lin.push(['Índice de Liderança — média de todos os supervisores', basPct(R.geral.indice), R.geral.faixaIndice, '', '']);
+            tabela(['Indicador', 'Resultado', 'Leitura', 'Ciclo anterior', 'Variação'], lin, { 0: { cellWidth: 62, fontStyle: 'bold' } });
+            par('Leitura: 75% ou mais = ponto forte; 60 a 74,9% = atenção; abaixo de 60% = prioridade. pp = pontos percentuais.', 8, [107, 123, 141]);
+            if (!s) {
+                titulo('Supervisores');
+                tabela(['Supervisor', 'Respostas', 'Índice', 'Leitura', 'Voltariam'], R.porSup.slice().sort((a, b) => (b.liberado - a.liberado) || ((b.grupo ? b.grupo.indice : -1) - (a.grupo ? a.grupo.indice : -1)))
+                    .map(x => x.liberado ? [x.nome, String(x.respondentes), basPct(x.grupo.indice), x.grupo.faixaIndice, basPct(x.grupo.voltaria.pctSim)] : [x.nome, String(x.respondentes), 'menos de ' + R.minimo + ' respostas', '', '']));
+                titulo('Alertas de desrespeito');
+                par(R.alertas.total ? R.alertas.total + ' pessoa(s) relataram desrespeito: ' + R.alertas.porQuem.map(x => x.quem + ' (' + x.qtd + ')').join('; ') + '. Os relatos ficam só no sistema.' : 'Nenhum relato de desrespeito.');
+            }
+            // Gráfico de barras empilhadas (4 respostas)
+            nova(14 + g.itens.length * 9); titulo('Perguntas', 11);
+            const cores = [[224, 82, 82], [242, 160, 160], [158, 211, 106], [58, 128, 0]], wL = 52, xB = M + wL + 2, wB = LW - wL - 22;
+            g.itens.forEach(it => {
+                nova(9); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.4); doc.setTextColor(31, 43, 56); doc.text((it.i + 1) + '. ' + it.chave, M, y + 4);
+                let x = xB;
+                it.pcts.forEach((v, k) => { if (!v) return; const w = wB * v / 100; doc.setFillColor(cores[k][0], cores[k][1], cores[k][2]); doc.rect(x, y, w, 6, 'F');
+                    if (v >= 12) { doc.setTextColor(k === 1 || k === 2 ? 31 : 255, k === 1 || k === 2 ? 43 : 255, k === 1 || k === 2 ? 56 : 255); doc.setFontSize(7); doc.text(Math.round(v) + '%', x + w / 2, y + 4.1, { align: 'center' }); } x += w; });
+                doc.setTextColor(0, 21, 40); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.6); doc.text(basPct(it.fav), W - M, y + 4.2, { align: 'right' }); y += 8.5;
+            });
+            doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(107, 123, 141);
+            doc.text('Vermelho = Nunca · Rosa = Poucas vezes · Verde-claro = Muitas vezes · Verde = Sempre. À direita: % favorável.', M, y + 1); y += 7;
+            tabela(['Pergunta', 'Favorável', 'Leitura', 'Ciclo anterior'], g.itens.map(it => [(it.i + 1) + '. ' + it.texto, basPct(it.fav), it.faixa, A ? basPct(A.itens[it.i].fav) + ' (' + basDeltaTxt(it.fav, A.itens[it.i].fav, ' pp') + ')' : '—']), { 0: { cellWidth: 92 } });
+            titulo('Pontos fortes e pontos de atenção');
+            tabela(['Pontos fortes', 'Pontos de atenção'], [0, 1, 2].map(k => [
+                g.fortes[k] !== undefined ? g.itens[g.fortes[k]].chave + ' (' + basPct(g.itens[g.fortes[k]].fav) + ')' : '',
+                g.atencao[k] !== undefined ? g.itens[g.atencao[k]].chave + ' (' + basPct(g.itens[g.atencao[k]].fav) + ')' : (k === 0 && !g.atencao.length ? 'Nenhuma pergunta abaixo de 75%' : '')]));
+            const an = R.analise;
+            if (an) {
+                if (!s) {
+                    titulo('Análise'); (an.resumo || []).forEach(p => par(p));
+                    if ((an.recomendacoesGerais || []).length) tabela(['Recomendação', 'Base'], an.recomendacoesGerais.map(r => [r.acao, r.base]), { 0: { cellWidth: 95 } });
+                } else {
+                    const a = basAnaliseDoSup(an, s);
+                    if (a) {
+                        titulo('Análise'); par(a.leitura);
+                        if (a.temas.length) tabela(['Tema dos comentários', 'Sentido', 'Menções'], a.temas.map(t => [t.tema, t.sentido, String(t.mencoes)]));
+                        if (a.recomendacoes.length) tabela(['Recomendação', 'Base'], a.recomendacoes.map(r => [r.acao, r.base]), { 0: { cellWidth: 95 } });
+                    }
+                }
+                if (an.origem === 'automatica') par('Observação: análise automática, montada só com os números.', 8, [107, 123, 141]);
+            }
+            const acoes = basAcoesVisiveis().filter(a => a.pesqId === R.pesquisa.id || a.status !== 'Concluída');
+            titulo('Plano de ação');
+            if (acoes.length) tabela(['Ação', 'Tema', 'Responsável', 'Prazo', 'Situação'], acoes.map(a => [a.acao, a.tema || '—', a.responsavel || '—', basPrazoBR(a.prazo), a.status + (basAtrasada(a) ? ' (atrasada)' : '')]), { 0: { cellWidth: 70 } });
+            else par('Nenhuma ação registrada ainda.');
+            if (comComent) {
+                titulo('Comentários na íntegra'); par('Sem nome e sem data, em ordem alfabética.', 8, [107, 123, 141]);
+                [['bom', D.textos.bom], ['melhorar', D.textos.melhorar]].forEach(([k, t]) => { const l = s.comentarios[k] || []; if (!l.length) return; titulo(t, 10); l.forEach(c => par('• ' + c, 9)); });
+            }
+            const n = doc.getNumberOfPages();
+            for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFontSize(7.5); doc.setTextColor(150, 160, 170); doc.setFont('helvetica', 'normal');
+                doc.text('Formula Code — Pesquisa da Base — uso interno', M, H - 8); doc.text('Página ' + i + ' de ' + n, W - M, H - 8, { align: 'right' }); }
+            const nome = (R.pesquisa.titulo + (s ? '_' + s.nome : '_Geral')).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '');
+            doc.save((s ? 'Devolutiva_' : 'Pesquisa_Base_') + nome + '.pdf');
+        } catch (e) { alert('⚠️ ' + e.message); }
+        finally { btn.disabled = false; btn.textContent = '📄 Gerar PDF'; }
     }
 </script>
 </body>
