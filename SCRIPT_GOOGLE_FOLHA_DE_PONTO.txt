@@ -1066,7 +1066,7 @@ function diagnosticoDesempenho(cpf) {
   return { success: true, msAbrirPlanilha: msAbrir, abas: abas };
 }
 
-const VERSAO_SCRIPT = '2026-12-17-r240';
+const VERSAO_SCRIPT = '2026-12-17-r241';
 function getVersaoScript() { return { versao: VERSAO_SCRIPT }; }
 
 // Permite verificar a versao publicada ABRINDO A URL DIRETO NO NAVEGADOR,
@@ -8692,7 +8692,17 @@ function biFinValidarSocios_(cfg) {
     vn[k] = 1; negocios.push({ nome: nome, p: p });
   }
   var demais = part(cfg.demais); if (!demais) return null;
-  return { socios: socios, negocios: negocios, demais: demais };
+  var out = { socios: socios, negocios: negocios, demais: demais };
+  // r241: retiradas (lançamentos que não são custo na divisão do lucro). Ausente = usa o padrão do B.I.
+  if (Array.isArray(cfg.retiradas)) {
+    out.retiradas = [];
+    cfg.retiradas.slice(0, 20).forEach(function(r) {
+      r = r || {};
+      var conta = txt(r.conta, 80), socio = txt(r.socio, 40).toUpperCase();
+      if (conta && socios.indexOf(socio) >= 0) out.retiradas.push({ conta: conta, setor: txt(r.setor, 80), det: txt(r.det, 80), socio: socio });
+    });
+  }
+  return out;
 }
 function biFinValidarConfig_(cfg) {
   // r216: aceita qualquer identificador de card válido (nome curto), para nenhum card novo ser descartado ao salvar;
@@ -8958,7 +8968,7 @@ function biGerarAnalise(cpf, pacote, correcao) {
     '6. Escreva de forma impessoal e profissional. NUNCA cite cargos ou papéis (gerente financeiro, CFO, diretor financeiro, controller, analista) nem use expressões como "na visão de" ou "do ponto de vista de".',
     '7. Recomendações dentro de cada bloco, apenas as que decorrem diretamente de um dado apresentado, com o campo "base" citando o dado exato. No bloco operacional: verificações e controles (o que conferir, onde, em qual período). No bloco estratégico: decisões de preço, portfólio, concentração e estrutura de custo. Nada genérico. De 2 a 4 por bloco.',
     '8. Se uma comparação estiver indisponível no JSON, diga isso e não a estime.',
-    '9. Se existir "dados_rateio_socios": conte quanto cada sócio recebeu, quais negócios explicam a variação de cada sócio, o efeito do rateio de contas entre negócios (sem e com rateio) e os prejuízos absorvidos por sócio.',
+    '9. Se existir "dados_rateio_socios": conte quanto cada sócio recebeu, quais negócios explicam a variação de cada sócio, o efeito do rateio de contas entre negócios (sem e com rateio) e os prejuízos absorvidos por sócio. Se houver "retiradas", explique que esses lançamentos não entram como custo na divisão do lucro (por isso o lucro a dividir é maior que o lucro líquido da DRE) e mostre, para cada sócio com retirada, a parte no lucro, as retiradas e o saldo a receber.',
     '10. Tom técnico, frases claras e encadeadas (causa e efeito), sem emojis, sem markdown, sem listas com hífen dentro dos parágrafos.',
     '11. Tamanho: análise completa, entre 1.400 e 2.200 palavras no total. "historia" com 2 a 4 parágrafos que resumem o período do resultado até as causas.',
     'Responda SOMENTE com JSON válido neste formato:',

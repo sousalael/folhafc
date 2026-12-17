@@ -324,7 +324,8 @@
             <h3 id="socios-titulo">⚙ Sócios e participações</h3>
             <p class="pdf-telas-dica">Participação de cada sócio no lucro líquido de cada negócio. Cada linha precisa somar <b>100%</b>.
                 Negócios do B.I. que não estão na tabela (ex.: ADMINISTRATIVO) usam a linha <b>Demais negócios</b>, para que todas as despesas e custos sejam divididos.
-                O nome do negócio precisa ser igual ao da coluna Divisão da planilha (maiúsculas e acentos não importam).</p>
+                O nome do negócio precisa ser igual ao da coluna Divisão da planilha (maiúsculas e acentos não importam).
+                Embaixo, as <b>retiradas</b>: lançamentos que não contam como custo na divisão do lucro.</p>
             <div id="socios-lista"></div>
             <div class="pdf-telas-msg" id="socios-msg" role="status" aria-live="polite"></div>
             <div class="d-flex gap-2 justify-content-end mt-3">
@@ -3463,12 +3464,14 @@ function montarPacoteRateio(abaDef, filtrosTxt) {
     if (!meses.length) return null;
     const comp = periodosComparacao(meses), iAt = idxDeMeses(db, meses), iY = idxDeMeses(db, comp.yoy), iA = idxDeMeses(db, comp.anterior);
     const LY = iY.size ? linhasTodasContas(db, ef, iY) : null, LA = iA.size ? linhasTodasContas(db, ef, iA) : null;
-    const r = calcularRateioSocios(db, L, cfg), ry = LY ? calcularRateioSocios(db, LY, cfg) : null, ra = LA ? calcularRateioSocios(db, LA, cfg) : null;
+    // r241: mesma base da aba (retiradas não são custo)
+    const r = rateioSociosPeriodo(iAt), ry = LY && LY.length ? rateioSociosPeriodo(iY) : null, ra = LA && LA.length ? rateioSociosPeriodo(iA) : null;
     const perm = new Set(), F = fmtAnalise(perm), R = F.R, P = F.P;
     const socios = r.socios, nomeS = socioRotulo;
     const varr = (a, b) => b === null || b === undefined ? 'indisponível' : R(a - b) + (b ? ' (' + P((a - b) / Math.abs(b)) + ')' : '');
     const linhasInd = [{ nome: 'Lucro líquido a dividir', a: r.total.ll, y: ry ? ry.total.ll : null, p: ra ? ra.total.ll : null }]
-        .concat(socios.map(s => ({ nome: 'Lucro de ' + nomeS(s), a: r.porSocio[s], y: ry ? ry.porSocio[s] : null, p: ra ? ra.porSocio[s] : null })));
+        .concat(socios.map(s => ({ nome: 'Lucro de ' + nomeS(s), a: r.porSocio[s], y: ry ? ry.porSocio[s] : null, p: ra ? ra.porSocio[s] : null })))
+        .concat(r.regrasRet.length ? [{ nome: 'Retiradas (não são custo na divisão)', a: r.retTotal, y: ry ? ry.retTotal : null, p: ra ? ra.retTotal : null }] : []);   // r241
     const indicadores = linhasInd.map(x => ({ indicador: x.nome, atual: R(x.a), ano_anterior: x.y === null ? 'indisponível' : R(x.y), variacao_ano_anterior: varr(x.a, x.y),
                                               periodo_anterior: x.p === null ? 'indisponível' : R(x.p), variacao_periodo_anterior: varr(x.a, x.p) }));
     const mapNeg = rr => { const m = new Map(); rr.negs.forEach(x => m.set(x.nome, { v: x.ll })); return m; };
@@ -3496,7 +3499,7 @@ function montarPacoteRateio(abaDef, filtrosTxt) {
     // Efeito do rateio de contas: mesmo período e filtros, sem e com as regras de rateio
     let efeitoRateio = 'Nenhuma regra de rateio de contas ativa: o lucro de cada negócio é o que foi lançado nele.';
     if (rateioAtivo()) {
-        const db0 = dbSemRateio();
+        const db0 = baseSocios().db0();   // r241: sem rateio e sem as retiradas
         if (db0) {
             const r0 = calcularRateioSocios(db0, linhasSemRateio(db0, db, ef, iAt), cfg);
             const sem = new Map(); r0.negs.forEach(x => sem.set(x.nome, x.ll));
@@ -3524,14 +3527,25 @@ function montarPacoteRateio(abaDef, filtrosTxt) {
             lucro_ano_anterior: ry ? R(ry.porSocio[s]) : 'indisponível', variacao_vs_ano_anterior: ry ? varr(r.porSocio[s], ry.porSocio[s]) : 'indisponível',
             lucro_periodo_anterior: ra ? R(ra.porSocio[s]) : 'indisponível', variacao_vs_periodo_anterior: ra ? varr(r.porSocio[s], ra.porSocio[s]) : 'indisponível',
             negocios_que_mais_explicam_a_variacao_vs_ano_anterior: efeitoSocio(ry, s),
-            negocios_que_mais_explicam_a_variacao_vs_periodo_anterior: efeitoSocio(ra, s)
+            negocios_que_mais_explicam_a_variacao_vs_periodo_anterior: efeitoSocio(ra, s),
+            retiradas_no_periodo: R(r.retiradas[s] || 0), saldo_a_receber: R(r.saldo[s])   // r241
         })),
         divisao_por_negocio: r.negs.map(x => ({ negocio: x.nome + (x.demais ? ' (usa ' + NOME_DEMAIS + ')' : ''), faturamento: R(x.fat), lucro_liquido: R(x.ll),
             por_socio: socios.filter(s => Math.abs(x.val[s] || 0) >= 0.005).map(s => ({ socio: nomeS(s), valor: R(x.val[s]) })) })),
         negocios_com_prejuizo: prej.length ? prej.map(x => ({ negocio: x.nome, prejuizo: R(x.ll),
             absorvido_por_socio: socios.filter(s => Math.abs(x.val[s] || 0) >= 0.005).map(s => ({ socio: nomeS(s), valor: R(x.val[s]) })) })) : 'nenhum negócio com prejuízo no período',
         prejuizo_absorvido_por_socio: prej.length ? socios.map(s => ({ socio: nomeS(s), valor: R(absorvido[s]) })) : 'nenhum',
-        efeito_do_rateio_de_contas: efeitoRateio
+        efeito_do_rateio_de_contas: efeitoRateio,
+        retiradas: r.regrasRet.length ? {   // r241
+            regra: 'Lançamentos cadastrados como retirada não contam como custo na divisão do lucro: o valor volta ao lucro do negócio onde foi lançado (antes do rateio de contas) e é descontado da parte do sócio. Na DRE Gerencial e nas outras abas eles continuam como custo.',
+            regras_cadastradas: r.regrasRet.map(textoRegraRetirada),
+            total_no_periodo: R(r.retTotal),
+            total_ano_anterior: ry ? R(ry.retTotal) : 'indisponível',
+            total_periodo_anterior: ra ? R(ra.retTotal) : 'indisponível',
+            por_socio: socios.map(s => ({ socio: nomeS(s), parte_no_lucro: R(r.porSocio[s]), retiradas: R(r.retiradas[s] || 0), saldo_a_receber: R(r.saldo[s]) })),
+            por_negocio: Array.from(r.retNeg.entries()).map(([n, v]) => ({ negocio: n, valor: R(v) })),
+            por_mes: r.mensal.map(m => { const o = r.retMes.get(m.m) || {}; return { mes: rotuloMes(db.meses[m.m]), valor: R(Object.keys(o).reduce((a, k) => a + o[k], 0)) }; })
+        } : 'nenhuma retirada cadastrada'
     };
     const pontesRaw = comparacoesPonte(comp, !!ry, !!ra).map(c => {
         const b = c.chave === 'yoy' ? ry : ra;
@@ -3544,7 +3558,7 @@ function montarPacoteRateio(abaDef, filtrosTxt) {
         tipoAba: 'rateio', aba: abaDef.titulo,
         foco: 'Divisão do lucro líquido entre os sócios: quanto cada sócio recebeu, quais negócios explicam a variação de cada um, o efeito do rateio de contas entre negócios e os prejuízos absorvidos',
         filtros_aplicados: filtrosTxt,
-        regra_de_lancamentos: 'Todas as contas, exceto ADIANTAMENTO (mesma regra dos cards principais)',
+        regra_de_lancamentos: 'Todas as contas, exceto ADIANTAMENTO (mesma regra dos cards principais)' + (r.regrasRet.length ? '; as retiradas cadastradas não entram como custo (ver dados_rateio_socios.retiradas)' : ''),
         periodo_analisado: periodoTexto(meses) + ' (' + meses.length + (meses.length === 1 ? ' mês com dados)' : ' meses com dados)'),
         periodo_ano_anterior: ry ? periodoTexto(comp.yoy) : 'indisponível (sem dados)',
         periodo_imediatamente_anterior: ra ? periodoTexto(comp.anterior) : 'indisponível (sem dados)',
@@ -3603,6 +3617,11 @@ function analiseAutomaticaRateio(pc) {
         secoes.push({ titulo: 'Negócios com prejuízo', paragrafos: d.negocios_com_prejuizo.map(x => x.negocio + ': prejuízo de ' + x.prejuizo + ' (' + x.absorvido_por_socio.map(s => s.socio + ' ' + s.valor).join(', ') + ').')
             .concat(['Prejuízo absorvido por sócio: ' + d.prejuizo_absorvido_por_socio.map(s => s.socio + ' ' + s.valor).join('; ') + '.']) });
         d.negocios_com_prejuizo.slice(0, 2).forEach(x => rec.push({ acao: 'Acompanhar o resultado de ' + x.negocio, base: 'Prejuízo de ' + x.prejuizo + ' no período.' }));
+    }
+    if (typeof d.retiradas === 'object') {   // r241
+        const rt = d.retiradas;
+        secoes.push({ titulo: 'Retiradas e saldo a receber', paragrafos: [rt.regra, 'Retiradas no período: ' + rt.total_no_periodo + ' (' + rt.regras_cadastradas.join('; ') + ').']
+            .concat(rt.por_socio.filter(s => s.retiradas !== brl(0)).map(s => s.socio + ': parte no lucro de ' + s.parte_no_lucro + ', retiradas de ' + s.retiradas + ' e saldo a receber de ' + s.saldo_a_receber + '.')) });
     }
     const er = d.efeito_do_rateio_de_contas;
     secoes.push({ titulo: 'Efeito do rateio de contas', paragrafos: typeof er === 'string' ? [er]
@@ -3702,6 +3721,8 @@ function tabelasRateio(pc) {
         out.push({ titulo: 'Efeito do rateio de contas por sócio', cab: ['Sócio', 'Sem rateio', 'Com rateio', 'Efeito'], linhas: er.por_socio.map(s => [s.socio, s.lucro_sem_rateio, s.lucro_com_rateio, s.efeito]) });
         if (er.por_negocio.length) out.push({ titulo: 'Efeito do rateio de contas por negócio', cab: ['Negócio', 'Sem rateio', 'Com rateio', 'Efeito'], linhas: er.por_negocio.map(x => [x.negocio, x.lucro_sem_rateio, x.lucro_com_rateio, x.efeito]) });
     }
+    if (typeof d.retiradas === 'object') out.push({ titulo: 'Retiradas e saldo a receber', cab: ['Sócio', 'Parte no lucro', 'Retiradas', 'Saldo a receber'],   // r241
+        linhas: d.retiradas.por_socio.map(s => [s.socio, s.parte_no_lucro, s.retiradas, s.saldo_a_receber]) });
     if (Array.isArray(d.negocios_com_prejuizo)) out.push({ titulo: 'Prejuízo absorvido por sócio', cab: ['Sócio', 'Valor'], linhas: d.prejuizo_absorvido_por_socio.map(s => [s.socio, s.valor]) });
     return out;
 }
@@ -5286,12 +5307,89 @@ const SOCIOS_PADRAO = {
     ],
     demais: { LAEL: 50, GEIZENBERG: 50 }
 };
+// r241: retiradas — lançamentos que, NA DIVISÃO DO LUCRO, não são custo: o valor volta ao lucro do negócio onde foi
+// lançado (antes do rateio de contas) e é descontado da parte do sócio. DRE, cards e outras abas não mudam.
+const RETIRADAS_PADRAO = [{ conta: 'DESPESA ADM', setor: 'WESLEY ARES', det: 'SALÁRIO', socio: 'WESLLEY' }];
 const CORES_SOCIOS = ['#001528', '#5DC500', '#E8872B', '#2f6ea3', '#8e44ad', '#16a085', '#c0392b', '#7f8c8d'];
 const NOME_DEMAIS = 'Demais negócios';
 function chaveSocios() { return 'fcBiSocios_' + cpfLogado; }
 function socioRotulo(s) { return String(s || '').toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase()); }
 function corSocio(i) { return CORES_SOCIOS[i % CORES_SOCIOS.length]; }
-function configSocios() { return estado.socios && Array.isArray(estado.socios.socios) ? estado.socios : JSON.parse(JSON.stringify(SOCIOS_PADRAO)); }
+function configSocios() {
+    const c = estado.socios && Array.isArray(estado.socios.socios) ? estado.socios : JSON.parse(JSON.stringify(SOCIOS_PADRAO));
+    if (!Array.isArray(c.retiradas)) c.retiradas = JSON.parse(JSON.stringify(RETIRADAS_PADRAO));   // r241
+    return c;
+}
+// r241: regras de retirada válidas (com conta e sócio cadastrado)
+function retiradasCfg(cfg) {
+    return (cfg.retiradas || []).filter(r => r && normBI(r.conta) && cfg.socios.indexOf(r.socio) >= 0);
+}
+function textoRegraRetirada(r) { return [r.conta, r.setor || 'qualquer setor', r.det || 'qualquer detalhamento'].join(' > ') + ' → ' + socioRotulo(r.socio); }
+// Base da aba Rateio: dados SEM as linhas de retirada, com o rateio de contas aplicado (dbS),
+// as linhas de retirada à parte (dbT) e, sob demanda, os dados sem retirada e sem rateio (db0).
+function baseSocios() {
+    const cfg = configSocios(), regras = retiradasCfg(cfg);
+    if (!regras.length || !estado.resBruto) return { db: estado.db, dbT: null, regras: [], db0: () => dbSemRateio() };
+    const chave = JSON.stringify(regras) + '|' + JSON.stringify((estado.rateios || {}).regras || []);
+    const b = estado.socBase;
+    if (b && b.fonte === estado.resBruto && b.dbRef === estado.db && b.chave === chave) return b;
+    const res = estado.resBruto, d = res.dic || {};
+    const nc = (d.conta || []).map(normBI), ns = (d.setor || []).map(normBI), nd = (d.det || []).map(normBI);
+    const rn = regras.map(r => ({ c: normBI(r.conta), s: normBI(r.setor), d: normBI(r.det) }));
+    const fica = [], tirados = [];
+    res.linhas.forEach(row => {
+        const k = rn.findIndex(r => r.c === nc[row[5]] && (!r.s || r.s === ns[row[6]]) && (!r.d || r.d === nd[row[7]]));
+        (k < 0 ? fica : tirados).push(row);
+    });
+    const resS = Object.assign({}, res, { linhas: fica });
+    const nova = {
+        fonte: estado.resBruto, dbRef: estado.db, chave: chave, regras: regras,
+        db: prepararBase(aplicarRateios(resS, (estado.rateios || {}).regras, null).res),
+        dbT: tirados.length ? prepararBase(Object.assign({}, res, { linhas: tirados })) : null,
+        _db0: null
+    };
+    nova.db0 = () => { if (!nova._db0) nova._db0 = prepararBase(resS); return nova._db0; };
+    // sócio de cada linha de retirada
+    if (nova.dbT) {
+        const t = nova.dbT;
+        nova.socioT = Array.from({ length: t.n }, (_, i) => {
+            const k = rn.findIndex(r => r.c === normBI(t.dic.conta[t.conta[i]]) && (!r.s || r.s === normBI(t.dic.setor[t.setor[i]])) && (!r.d || r.d === normBI(t.dic.det[t.det[i]])));
+            return k < 0 ? null : regras[k].socio;
+        });
+        nova.regraT = Array.from({ length: t.n }, (_, i) => [t.dic.conta[t.conta[i]], t.dic.setor[t.setor[i]], t.dic.det[t.det[i]]].join(' > '));
+    }
+    estado.socBase = nova;
+    return nova;
+}
+// Divisão do lucro entre os sócios num conjunto de meses (Set de índices; null = filtros da tela),
+// já sem as retiradas como custo. Devolve também retiradas e saldo a receber por sócio.
+function rateioSociosPeriodo(idxMeses) {
+    const db = estado.db, ef = estado.cascata.efetivo, cfg = configSocios(), b = baseSocios();
+    const Lref = linhasTodasContas(db, ef, idxMeses);
+    let r;
+    const meses = idxMeses || new Set(Lref.map(i => db.mes[i]));
+    if (b.regras.length) r = calcularRateioSocios(b.db, linhasSemRateio(b.db, db, ef, meses), cfg);
+    else r = calcularRateioSocios(db, Lref, cfg);
+    r.dbBase = b.regras.length ? b.db : db;
+    r.retiradas = {}; r.saldo = {}; r.retTotal = 0; r.retMes = new Map(); r.retNeg = new Map(); r.retItens = [];
+    r.socios.forEach(s => { r.retiradas[s] = 0; });
+    if (b.dbT) {
+        const t = b.dbT, LT = linhasSemRateio(t, db, ef, meses), ag = new Map();
+        LT.forEach(i => {
+            const s = b.socioT[i], v = t.custo[i] || 0;
+            if (!s || Math.abs(v) < 0.005) return;
+            r.retiradas[s] = (r.retiradas[s] || 0) + v; r.retTotal += v;
+            const mm = r.retMes.get(t.mes[i]) || {}; mm[s] = (mm[s] || 0) + v; r.retMes.set(t.mes[i], mm);
+            const nn = t.dic.neg[t.neg[i]]; r.retNeg.set(nn, (r.retNeg.get(nn) || 0) + v);
+            const k = t.mes[i] + '|' + s + '|' + nn + '|' + b.regraT[i];
+            const a = ag.get(k) || { m: t.mes[i], socio: s, neg: nn, regra: b.regraT[i], v: 0 }; a.v += v; ag.set(k, a);
+        });
+        r.retItens = Array.from(ag.values()).sort((x, y) => t.meses[x.m].localeCompare(t.meses[y.m]) || x.socio.localeCompare(y.socio));
+    }
+    r.socios.forEach(s => { r.saldo[s] = r.porSocio[s] - (r.retiradas[s] || 0); });
+    r.regrasRet = b.regras;
+    return r;
+}
 function somaPart(p) { return Object.keys(p || {}).reduce((a, k) => a + (Number(p[k]) || 0), 0); }
 // Participação de um negócio (nome do negócio no B.I.): a cadastrada ou a dos "Demais negócios"
 function partDoNegocio(cfg, nomeNeg) {
@@ -5327,23 +5425,29 @@ function calcularRateioSocios(db, linhas, cfg) {
 }
 function desenharAbaRateio() {
     const db = estado.db, cfg = configSocios();
-    const L = linhasTodasContas(db, estado.cascata.efetivo, null);
-    const r = calcularRateioSocios(db, L, cfg);
+    const r = rateioSociosPeriodo(null);   // r241: sem as retiradas como custo
     estado.ratAtual = r;
+    const temRet = r.regrasRet.length > 0;
     const alvo = document.getElementById('conteudo-aba');
     alvo.innerHTML = BARRA_ANALISE + '<div class="cards-aba" id="cards-aba"></div>' +   // r240: botão Gerar análise
         '<div class="grade-2">' +
-          '<section class="bi-painel"><h3>Lucro de cada sócio por negócio</h3><div class="explica">Lucro líquido de cada negócio (o mesmo da DRE Gerencial, já com o rateio de contas) × participação do sócio. Prejuízo também é dividido.</div><div class="grafico-caixa" id="cx-rat-neg"></div></section>' +
+          '<section class="bi-painel"><h3>Lucro de cada sócio por negócio</h3><div class="explica">Lucro líquido de cada negócio (DRE Gerencial, já com o rateio de contas' + (temRet ? ', sem as retiradas como custo' : '') + ') × participação do sócio. Prejuízo também é dividido.</div><div class="grafico-caixa" id="cx-rat-neg"></div></section>' +
           '<section class="bi-painel"><h3>Lucro de cada sócio mês a mês</h3><div class="explica">Soma dos negócios de cada sócio em cada mês do período filtrado.</div><div class="grafico-caixa" id="cx-rat-mes"></div></section>' +
         '</div>' +
         '<section class="bi-painel"><div class="painel-cabeca"><h3>Divisão do lucro por negócio</h3><button type="button" class="btn btn-sm btn-fc-contorno" onclick="abrirSocios()">⚙ Sócios e participações</button></div>' +
         '<div class="explica">Em cada célula: valor do sócio e, embaixo, a participação dele no negócio. Negócios sem participação cadastrada usam a linha “' + NOME_DEMAIS + '” (marcados com *).</div>' +
         '<div class="tabela-rolagem" id="tab-rat"></div></section>' +
-        '<section class="bi-painel"><h3>Mês a mês por sócio</h3><div class="tabela-rolagem" id="tab-rat-mes"></div></section>';
+        '<section class="bi-painel"><h3>Mês a mês por sócio</h3><div class="tabela-rolagem" id="tab-rat-mes"></div></section>' +
+        (temRet ? '<section class="bi-painel"><div class="painel-cabeca"><h3>Retiradas e saldo a receber</h3><button type="button" class="btn btn-sm btn-fc-contorno" onclick="abrirSocios()">⚙ Retiradas</button></div>' +
+            '<div class="explica">Lançamentos cadastrados como retirada em ⚙ Sócios não contam como custo na divisão do lucro: o valor volta ao lucro do negócio onde foi lançado (antes do rateio de contas) e é descontado da parte do sócio. A DRE e as outras abas continuam tratando esses valores como custo.<br>Regras: ' +
+            r.regrasRet.map(x => esc(textoRegraRetirada(x))).join(' · ') + '</div>' +
+            '<div class="tabela-rolagem" id="tab-rat-ret"></div><div class="tabela-rolagem mt-3" id="tab-rat-ret-det"></div></section>' : '');
     const tll = r.total.ll;
     document.getElementById('cards-aba').innerHTML =
-        cardAba('Lucro líquido a dividir', brl(tll), fmtNum.format(r.negs.length) + ' negócio(s) no período', '#0a3a68', tll < 0 ? 'kpi-negativo' : '') +
-        r.socios.map((s, i) => cardAba(socioRotulo(s), brl(r.porSocio[s]), tll > 0 ? pct(r.porSocio[s] / tll) + ' do lucro líquido' : '', corSocio(i), r.porSocio[s] < 0 ? 'kpi-negativo' : '')).join('');
+        cardAba('Lucro líquido a dividir', brl(tll), fmtNum.format(r.negs.length) + ' negócio(s) no período' + (r.retTotal ? ' · inclui ' + brl(r.retTotal) + ' de retiradas' : ''), '#0a3a68', tll < 0 ? 'kpi-negativo' : '') +
+        r.socios.map((s, i) => cardAba(socioRotulo(s), brl(r.porSocio[s]),
+            (tll > 0 ? pct(r.porSocio[s] / tll) + ' do lucro líquido' : '') + (r.retiradas[s] ? ' · retiradas ' + brl(r.retiradas[s]) + ' · saldo ' + brl(r.saldo[s]) : ''),
+            corSocio(i), r.porSocio[s] < 0 ? 'kpi-negativo' : '')).join('');
     if (!r.negs.length) {
         document.getElementById('cx-rat-neg').innerHTML = document.getElementById('cx-rat-mes').innerHTML = '<div class="aviso-vazio">Nenhum lançamento nos filtros escolhidos.</div>';
         document.getElementById('tab-rat').innerHTML = document.getElementById('tab-rat-mes').innerHTML = '';
@@ -5376,6 +5480,20 @@ function desenharAbaRateio() {
         r.socios.map(s => '<tr><td><strong>' + esc(socioRotulo(s)) + '</strong></td>' + r.mensal.map(x => '<td class="num' + classeValor(x.v[s]) + '">' + num(x.v[s]) + '</td>').join('') +
             '<td class="num fw-bold' + classeValor(r.porSocio[s]) + '">' + num(r.porSocio[s]) + '</td></tr>').join('') +
         '<tr class="total"><td>Lucro líquido</td>' + r.mensal.map(x => '<td class="num' + classeValor(x.ll) + '">' + num(x.ll) + '</td>').join('') + '<td class="num' + classeValor(tll) + '">' + num(tll) + '</td></tr></tbody></table>';
+    // r241: retiradas e saldo a receber
+    if (temRet) {
+        const cr = r.socios.filter(s => r.retiradas[s]);
+        document.getElementById('tab-rat-ret').innerHTML = '<table class="tabela-bi tabela-dre"><thead><tr><th>Sócio</th><th class="num">Parte no lucro (R$)</th><th class="num">Retiradas (R$)</th><th class="num">Saldo a receber (R$)</th>' +
+            r.mensal.map(x => '<th class="num">Retiradas ' + esc(rotuloMes(db.meses[x.m])) + '</th>').join('') + '</tr></thead><tbody>' +
+            r.socios.map(s => '<tr><td><strong>' + esc(socioRotulo(s)) + '</strong></td><td class="num' + classeValor(r.porSocio[s]) + '">' + num(r.porSocio[s]) + '</td>' +
+                '<td class="num">' + (r.retiradas[s] ? num(r.retiradas[s]) : '<span class="text-muted">—</span>') + '</td><td class="num fw-bold' + classeValor(r.saldo[s]) + '">' + num(r.saldo[s]) + '</td>' +
+                r.mensal.map(x => { const v = (r.retMes.get(x.m) || {})[s] || 0; return '<td class="num">' + (v ? num(v) : '<span class="text-muted">—</span>') + '</td>'; }).join('') + '</tr>').join('') +
+            '<tr class="total"><td>Total</td><td class="num">' + num(tll) + '</td><td class="num">' + num(r.retTotal) + '</td><td class="num">' + num(tll - r.retTotal) + '</td>' +
+            r.mensal.map(x => { const o = r.retMes.get(x.m) || {}; return '<td class="num">' + num(Object.keys(o).reduce((a, k) => a + o[k], 0)) + '</td>'; }).join('') + '</tr></tbody></table>' +
+            (!cr.length ? '<div class="small text-muted mt-2">Nenhum lançamento de retirada nos filtros escolhidos. Confira se conta, setor e detalhamento da regra estão escritos como na planilha.</div>' : '');
+        document.getElementById('tab-rat-ret-det').innerHTML = r.retItens.length ? '<table class="tabela-bi"><thead><tr><th>Mês</th><th>Sócio</th><th>Lançamento (conta > setor > detalhamento)</th><th>Negócio</th><th class="num">Valor (R$)</th></tr></thead><tbody>' +
+            r.retItens.map(x => '<tr><td>' + esc(rotuloMes(db.meses[x.m])) + '</td><td>' + esc(socioRotulo(x.socio)) + '</td><td>' + esc(x.regra) + '</td><td>' + esc(x.neg) + '</td><td class="num">' + num(x.v) + '</td></tr>').join('') + '</tbody></table>' : '';
+    }
 }
 
 // ---- Janela "⚙ Sócios e participações" ----
@@ -5405,7 +5523,8 @@ function desenharSocios() {
           '<select class="form-select form-select-sm" id="socios-novo-neg" style="max-width:220px"><option value="">+ Negócio do B.I.…</option>' + faltam.map(n => '<option>' + esc(n) + '</option>').join('') + '<option value="__outro__">Outro nome…</option></select>' +
           '<button type="button" class="btn btn-sm btn-fc-contorno" onclick="adicionarNegocioSocios()">Incluir negócio</button>' +
           '<input class="form-control form-control-sm" id="socios-novo-socio" placeholder="Nome do novo sócio" style="max-width:180px" maxlength="40">' +
-          '<button type="button" class="btn btn-sm btn-fc-contorno" onclick="adicionarSocio()">Incluir sócio</button></div>';
+          '<button type="button" class="btn btn-sm btn-fc-contorno" onclick="adicionarSocio()">Incluir sócio</button></div>' +
+        htmlRetiradasEdicao();   // r241
     document.querySelectorAll('#socios-lista .socio-inp').forEach(el => el.addEventListener('input', () => {
         const v = el.value === '' ? 0 : Number(el.value), alvo = el.dataset.lin === 'd' ? sociosEdicao.demais : sociosEdicao.negocios[Number(el.dataset.lin)].p;
         if (v > 0) alvo[el.dataset.socio] = v; else delete alvo[el.dataset.socio];
@@ -5413,6 +5532,25 @@ function desenharSocios() {
         cel.textContent = t.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%'; cel.style.color = Math.abs(t - 100) < 0.005 ? '#2E7D32' : '#c0392b';
     }));
     document.querySelectorAll('#socios-lista .socio-neg').forEach(el => el.addEventListener('input', () => { sociosEdicao.negocios[Number(el.dataset.lin)].nome = el.value; }));
+    document.querySelectorAll('#socios-lista .ret-campo').forEach(el => el.addEventListener('input', () => { sociosEdicao.retiradas[Number(el.dataset.lin)][el.dataset.campo] = el.value; }));
+}
+// r241: lista de retiradas na janela ⚙ Sócios
+function htmlRetiradasEdicao() {
+    const c = sociosEdicao, db = estado.db;
+    if (!Array.isArray(c.retiradas)) c.retiradas = [];
+    const lista = k => db ? Array.from(new Set(db.dic[k].filter(Boolean))).sort() : [];
+    const dl = (id, k) => '<datalist id="' + id + '">' + lista(k).map(v => '<option value="' + esc(v) + '">').join('') + '</datalist>';
+    const campo = (i, k, v, ph, dlId) => '<input class="form-control form-control-sm ret-campo" data-lin="' + i + '" data-campo="' + k + '" value="' + esc(v || '') + '" placeholder="' + ph + '" list="' + dlId + '" maxlength="80" aria-label="' + ph + '">';
+    return '<h4 class="mt-4 mb-1" style="font-size:1rem;color:var(--fc-primaria)">Retiradas (não são custo na divisão do lucro)</h4>' +
+        '<div class="small text-muted mb-2">O valor desses lançamentos volta ao lucro do negócio onde foi lançado (antes do rateio de contas) e é descontado da parte do sócio. Setor ou detalhamento em branco = qualquer um. Só a aba Rateio muda.</div>' +
+        dl('dl-ret-conta', 'conta') + dl('dl-ret-setor', 'setor') + dl('dl-ret-det', 'det') +
+        '<div class="tabela-rolagem"><table class="tabela-bi"><thead><tr><th>Conta</th><th>Setor</th><th>Detalhamento</th><th>Sócio</th><th></th></tr></thead><tbody>' +
+        (c.retiradas.length ? c.retiradas.map((r, i) => '<tr><td>' + campo(i, 'conta', r.conta, 'Conta', 'dl-ret-conta') + '</td><td>' + campo(i, 'setor', r.setor, 'Setor', 'dl-ret-setor') + '</td><td>' + campo(i, 'det', r.det, 'Detalhamento', 'dl-ret-det') + '</td>' +
+            '<td><select class="form-select form-select-sm ret-campo" style="min-width:140px" data-lin="' + i + '" data-campo="socio" aria-label="Sócio"><option value="">Sócio…</option>' + c.socios.map(s => '<option value="' + esc(s) + '"' + (s === r.socio ? ' selected' : '') + '>' + esc(socioRotulo(s)) + '</option>').join('') + '</select></td>' +
+            '<td><button type="button" class="btn btn-sm btn-outline-danger py-0" onclick="sociosEdicao.retiradas.splice(' + i + ',1);desenharSocios()" title="Remover retirada">🗑</button></td></tr>').join('')
+            : '<tr><td colspan="5" class="text-muted small">Nenhuma retirada cadastrada.</td></tr>') +
+        '</tbody></table></div>' +
+        '<button type="button" class="btn btn-sm btn-fc-contorno mt-2" onclick="sociosEdicao.retiradas.push({conta:\'\',setor:\'\',det:\'\',socio:\'\'});desenharSocios()">+ Incluir retirada</button>';
 }
 function adicionarNegocioSocios() {
     const sel = document.getElementById('socios-novo-neg');
@@ -5436,6 +5574,7 @@ function removerSocio(k) {
     sociosEdicao.socios.splice(k, 1);
     sociosEdicao.negocios.forEach(n => { delete n.p[s]; });
     delete sociosEdicao.demais[s];
+    (sociosEdicao.retiradas || []).forEach(r => { if (r.socio === s) r.socio = ''; });   // r241
     desenharSocios();
 }
 async function salvarSocios() {
@@ -5450,6 +5589,14 @@ async function salvarSocios() {
         if (Math.abs(somaPart(n.p) - 100) >= 0.005) { msg.textContent = '⚠️ As participações de "' + n.nome + '" somam ' + somaPart(n.p).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%. Precisam somar 100%.'; return; }
     }
     if (Math.abs(somaPart(c.demais) - 100) >= 0.005) { msg.textContent = '⚠️ As participações de "' + NOME_DEMAIS + '" somam ' + somaPart(c.demais).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%. Precisam somar 100%.'; return; }
+    // r241: retiradas
+    const limpa = x => String(x || '').replace(/\s+/g, ' ').trim();
+    c.retiradas = (c.retiradas || []).map(r => ({ conta: limpa(r.conta), setor: limpa(r.setor), det: limpa(r.det), socio: r.socio || '' })).filter(r => r.conta || r.setor || r.det || r.socio);
+    for (const r of c.retiradas) {
+        if (!r.conta) { msg.textContent = '⚠️ Há uma retirada sem a conta.'; return; }
+        if (c.socios.indexOf(r.socio) < 0) { msg.textContent = '⚠️ Escolha o sócio da retirada "' + r.conta + '".'; return; }
+    }
+    if (c.retiradas.length > 20) { msg.textContent = '⚠️ Limite de 20 retiradas.'; return; }
     estado.socios = JSON.parse(JSON.stringify(c));
     try { localStorage.setItem(chaveSocios(), JSON.stringify(estado.socios)); } catch (e) {}
     msg.textContent = 'Salvando…';
