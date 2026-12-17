@@ -310,6 +310,22 @@
         </div>
     </div>
 
+    <!-- r239: sócios e participações (aba Rateio) -->
+    <div class="painel-pdf-telas hidden" id="painel-socios" role="dialog" aria-modal="true" aria-labelledby="socios-titulo">
+        <div class="pdf-telas-caixa rateio-caixa">
+            <h3 id="socios-titulo">⚙ Sócios e participações</h3>
+            <p class="pdf-telas-dica">Participação de cada sócio no lucro líquido de cada negócio. Cada linha precisa somar <b>100%</b>.
+                Negócios do B.I. que não estão na tabela (ex.: ADMINISTRATIVO) usam a linha <b>Demais negócios</b>, para que todas as despesas e custos sejam divididos.
+                O nome do negócio precisa ser igual ao da coluna Divisão da planilha (maiúsculas e acentos não importam).</p>
+            <div id="socios-lista"></div>
+            <div class="pdf-telas-msg" id="socios-msg" role="status" aria-live="polite"></div>
+            <div class="d-flex gap-2 justify-content-end mt-3">
+                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="fecharSocios()">Cancelar</button>
+                <button type="button" class="btn btn-sm btn-verde" onclick="salvarSocios()">Salvar e aplicar</button>
+            </div>
+        </div>
+    </div>
+
     <!-- r146: painel da analise economico-financeira -->
     <div class="painel-analise hidden" id="painel-analise" role="dialog" aria-modal="true" aria-labelledby="analise-titulo">
         <div class="analise-caixa">
@@ -458,7 +474,8 @@ const ABAS = [
     // r147: novas abas (regra dos cards principais: todas as contas, exceto ADIANTAMENTO)
     { id: 'ops', titulo: 'Margem por Operação', nova: true },
     { id: 'dre', titulo: 'DRE Gerencial', nova: true },
-    { id: 'vaz', titulo: 'Diagnóstico de Vazamentos', nova: true }
+    { id: 'vaz', titulo: 'Diagnóstico de Vazamentos', nova: true },
+    { id: 'rat', titulo: 'Rateio' }   // r239: divisão do lucro líquido entre os sócios
 ];
 
 const DIMS_GLOBAIS = ['ano', 'mes', 'neg', 'cli', 'uni', 'tipo'];
@@ -1897,6 +1914,10 @@ function salvarArrumacaoAtual() {
     }, 1500);
 }
 async function carregarConfigsCards() {
+    try {   // r239: sócios e participações guardados neste navegador (a planilha confirma logo abaixo)
+        const ls = JSON.parse(localStorage.getItem(chaveSocios()) || 'null');
+        if (ls && Array.isArray(ls.socios)) estado.socios = ls;
+    } catch (e) {}
     try {   // r219: regras de rateio guardadas neste navegador (a planilha confirma logo abaixo)
         const lr = JSON.parse(localStorage.getItem(chaveRateio()) || 'null');
         if (lr && Array.isArray(lr.regras)) { estado.rateios = lr; if (estado.resBruto) reconstruirComRateio(); }
@@ -1918,6 +1939,11 @@ async function carregarConfigsCards() {
         }
         const v = validarCards(res.atual);
         if (v) { estado.cards = v; if (estado.db) desenharCards(); }
+        if (res.socios && JSON.stringify(res.socios) !== JSON.stringify(estado.socios)) {   // r239
+            estado.socios = res.socios;
+            try { localStorage.setItem(chaveSocios(), JSON.stringify(res.socios)); } catch (e) {}
+            if (estado.db && estado.aba === 'rat') desenharAba();
+        }
         if (res.rateios && JSON.stringify(res.rateios) !== JSON.stringify(estado.rateios)) {   // r219
             estado.rateios = res.rateios;
             try { localStorage.setItem(chaveRateio(), JSON.stringify(res.rateios)); } catch (e) {}
@@ -2009,6 +2035,7 @@ function desenharAba() {
     destruirGraficos();
     const abaDef = ABAS.find(a => a.id === estado.aba);
     if (estado.aba === 'ro') desenharResultadoOperacional();
+    else if (estado.aba === 'rat') desenharAbaRateio();   // r239
     else if (abaDef.nova) desenharAbaNova(abaDef);   // r147
     else desenharAbaFinanceira(abaDef);
 }
@@ -4710,6 +4737,203 @@ async function salvarRateios() {
     const inf = estado.rateioInfo;
     fecharRateios();
     if (inf && inf.regrasSemBase) alert('Atenção: em ' + inf.regrasSemBase + ' regra(s) houve mês sem faturamento dos negócios escolhidos' + (inf.mesesSemBase && inf.mesesSemBase.length ? ' (' + inf.mesesSemBase.join(', ') + ')' : '') + ' — nesses meses o valor ficou onde foi lançado, sem rateio.');
+}
+
+// ============================================================
+// r239: ABA RATEIO — divisão do lucro líquido entre os sócios
+// Lucro líquido de cada negócio = o mesmo da DRE Gerencial (já com o rateio de contas
+// e respeitando todos os filtros). Cada negócio é dividido pelas participações cadastradas
+// em "⚙ Sócios e participações". Negócios sem cadastro (ex.: ADMINISTRATIVO) usam a linha
+// "Demais negócios", para TODAS as despesas e custos serem divididos e a soma dos sócios
+// bater com o lucro líquido da DRE. Prejuízo também é dividido.
+// Participações guardadas na planilha (nome reservado "__SOCIOS__").
+// ============================================================
+const SOCIOS_PADRAO = {
+    socios: ['LAEL', 'GEIZENBERG', 'WESLLEY', 'WELLINGTON'],
+    negocios: [
+        { nome: 'FG', p: { LAEL: 50, GEIZENBERG: 50 } },
+        { nome: 'S/N', p: { LAEL: 50, GEIZENBERG: 50 } },
+        { nome: 'ASSIST FC', p: { LAEL: 50, GEIZENBERG: 50 } },
+        { nome: 'INVENT FC', p: { LAEL: 50, GEIZENBERG: 50 } },
+        { nome: 'EXXATOS', p: { LAEL: 50, GEIZENBERG: 50 } },
+        { nome: 'JUAZEIRO', p: { LAEL: 25, GEIZENBERG: 25, WESLLEY: 50 } },
+        { nome: 'JUAZEIRO FC', p: { LAEL: 25, GEIZENBERG: 25, WESLLEY: 50 } },
+        { nome: 'RN', p: { LAEL: 25, GEIZENBERG: 25, WELLINGTON: 50 } },
+        { nome: 'PI', p: { LAEL: 50, GEIZENBERG: 50 } }
+    ],
+    demais: { LAEL: 50, GEIZENBERG: 50 }
+};
+const CORES_SOCIOS = ['#001528', '#5DC500', '#E8872B', '#2f6ea3', '#8e44ad', '#16a085', '#c0392b', '#7f8c8d'];
+const NOME_DEMAIS = 'Demais negócios';
+function chaveSocios() { return 'fcBiSocios_' + cpfLogado; }
+function socioRotulo(s) { return String(s || '').toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase()); }
+function corSocio(i) { return CORES_SOCIOS[i % CORES_SOCIOS.length]; }
+function configSocios() { return estado.socios && Array.isArray(estado.socios.socios) ? estado.socios : JSON.parse(JSON.stringify(SOCIOS_PADRAO)); }
+function somaPart(p) { return Object.keys(p || {}).reduce((a, k) => a + (Number(p[k]) || 0), 0); }
+// Participação de um negócio (nome do negócio no B.I.): a cadastrada ou a dos "Demais negócios"
+function partDoNegocio(cfg, nomeNeg) {
+    const k = normBI(nomeNeg);
+    const n = cfg.negocios.find(x => normBI(x.nome) === k);
+    return n ? { p: n.p, demais: false } : { p: cfg.demais || {}, demais: true };
+}
+// Cálculo puro: lucro líquido por negócio (DRE) × participações
+function calcularRateioSocios(db, linhas, cfg) {
+    const d = calcularDRE(db, linhas);
+    const socios = cfg.socios.slice();
+    const porSocio = {}; socios.forEach(s => { porSocio[s] = 0; });
+    const negs = [];
+    d.porNeg.forEach((x, n) => {
+        if (Math.abs(x.ll) < 0.005 && Math.abs(x.fat) < 0.005) return;
+        const nome = db.dic.neg[n], pp = partDoNegocio(cfg, nome);
+        const val = {}; let dividido = 0;
+        socios.forEach(s => { const v = x.ll * (Number(pp.p[s]) || 0) / 100; val[s] = v; porSocio[s] += v; dividido += v; });
+        negs.push({ n: n, nome: nome, fat: x.fat, ll: x.ll, p: pp.p, demais: pp.demais, val: val, semDividir: x.ll - dividido });
+    });
+    negs.sort((a, b) => b.ll - a.ll);
+    // mês a mês por sócio (mesma regra, mês por mês)
+    const porMesIdx = new Map();
+    linhas.forEach(i => { let a = porMesIdx.get(db.mes[i]); if (!a) { a = []; porMesIdx.set(db.mes[i], a); } a.push(i); });
+    const meses = Array.from(porMesIdx.keys()).sort((a, b) => db.meses[a].localeCompare(db.meses[b]));
+    const mensal = meses.map(m => {
+        const dm = calcularDRE(db, porMesIdx.get(m)), v = {}; socios.forEach(s => { v[s] = 0; });
+        dm.porNeg.forEach((x, n) => { const pp = partDoNegocio(cfg, db.dic.neg[n]); socios.forEach(s => { v[s] += x.ll * (Number(pp.p[s]) || 0) / 100; }); });
+        return { m: m, v: v, ll: dm.total.ll };
+    });
+    const semDividir = negs.reduce((a, x) => a + x.semDividir, 0);
+    return { socios: socios, porSocio: porSocio, negs: negs, mensal: mensal, total: d.total, semDividir: semDividir };
+}
+function desenharAbaRateio() {
+    const db = estado.db, cfg = configSocios();
+    const L = linhasTodasContas(db, estado.cascata.efetivo, null);
+    const r = calcularRateioSocios(db, L, cfg);
+    estado.ratAtual = r;
+    const alvo = document.getElementById('conteudo-aba');
+    alvo.innerHTML = '<div class="cards-aba" id="cards-aba"></div>' +
+        '<div class="grade-2">' +
+          '<section class="bi-painel"><h3>Lucro de cada sócio por negócio</h3><div class="explica">Lucro líquido de cada negócio (o mesmo da DRE Gerencial, já com o rateio de contas) × participação do sócio. Prejuízo também é dividido.</div><div class="grafico-caixa" id="cx-rat-neg"></div></section>' +
+          '<section class="bi-painel"><h3>Lucro de cada sócio mês a mês</h3><div class="explica">Soma dos negócios de cada sócio em cada mês do período filtrado.</div><div class="grafico-caixa" id="cx-rat-mes"></div></section>' +
+        '</div>' +
+        '<section class="bi-painel"><div class="painel-cabeca"><h3>Divisão do lucro por negócio</h3><button type="button" class="btn btn-sm btn-fc-contorno" onclick="abrirSocios()">⚙ Sócios e participações</button></div>' +
+        '<div class="explica">Em cada célula: valor do sócio e, embaixo, a participação dele no negócio. Negócios sem participação cadastrada usam a linha “' + NOME_DEMAIS + '” (marcados com *).</div>' +
+        '<div class="tabela-rolagem" id="tab-rat"></div></section>' +
+        '<section class="bi-painel"><h3>Mês a mês por sócio</h3><div class="tabela-rolagem" id="tab-rat-mes"></div></section>';
+    const tll = r.total.ll;
+    document.getElementById('cards-aba').innerHTML =
+        cardAba('Lucro líquido a dividir', brl(tll), fmtNum.format(r.negs.length) + ' negócio(s) no período', '#0a3a68', tll < 0 ? 'kpi-negativo' : '') +
+        r.socios.map((s, i) => cardAba(socioRotulo(s), brl(r.porSocio[s]), tll > 0 ? pct(r.porSocio[s] / tll) + ' do lucro líquido' : '', corSocio(i), r.porSocio[s] < 0 ? 'kpi-negativo' : '')).join('');
+    if (!r.negs.length) {
+        document.getElementById('cx-rat-neg').innerHTML = document.getElementById('cx-rat-mes').innerHTML = '<div class="aviso-vazio">Nenhum lançamento nos filtros escolhidos.</div>';
+        document.getElementById('tab-rat').innerHTML = document.getElementById('tab-rat-mes').innerHTML = '';
+        return;
+    }
+    estado.graficos.ratNeg = new Chart(canvasEm('cx-rat-neg', 'gr-rat-neg', 'Lucro de cada sócio por negócio'), {
+        type: 'bar',
+        data: { labels: r.negs.map(x => x.nome + (x.demais ? ' *' : '')), datasets: r.socios.map((s, i) => ({ label: socioRotulo(s), data: r.negs.map(x => x.val[s]), backgroundColor: corSocio(i), borderRadius: 3 })) },
+        options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+                   plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: c => c.dataset.label + ': ' + brl(c.raw) } } },
+                   scales: { x: { stacked: true, grid: { display: false }, ticks: { autoSkip: false, maxRotation: 40, font: { size: 10 } } }, y: Object.assign(eixoMoeda(), { stacked: true, beginAtZero: true }) } }
+    });
+    estado.graficos.ratMes = new Chart(canvasEm('cx-rat-mes', 'gr-rat-mes', 'Lucro de cada sócio mês a mês'), {
+        type: 'bar',
+        data: { labels: r.mensal.map(x => rotuloMes(db.meses[x.m])), datasets: r.socios.map((s, i) => ({ label: socioRotulo(s), data: r.mensal.map(x => x.v[s]), backgroundColor: corSocio(i), borderRadius: 3, maxBarThickness: 28 })) },
+        options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+                   plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: c => c.dataset.label + ': ' + brl(c.raw) } } },
+                   scales: { x: { grid: { display: false } }, y: Object.assign(eixoMoeda(), { beginAtZero: true }) } }
+    });
+    const celula = (v, p) => p ? '<td class="num' + classeValor(v) + '">' + num(v) + '<span class="pct-dre">' + p.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%</span></td>' : '<td class="num"><span class="text-muted">—</span></td>';
+    const linhas = r.negs.map(x => '<tr><td><strong>' + esc(x.nome) + '</strong>' + (x.demais ? ' <span class="text-muted" title="Usa a participação de ' + NOME_DEMAIS + '">*</span>' : '') + '</td>' +
+        '<td class="num">' + num(x.fat) + '</td><td class="num fw-bold' + classeValor(x.ll) + '">' + num(x.ll) + '</td>' +
+        r.socios.map(s => celula(x.val[s], Number(x.p[s]) || 0)).join('') + '</tr>');
+    linhas.push('<tr class="total"><td>Total</td><td class="num">' + num(r.total.fat) + '</td><td class="num' + classeValor(tll) + '">' + num(tll) + '</td>' +
+        r.socios.map(s => '<td class="num' + classeValor(r.porSocio[s]) + '">' + num(r.porSocio[s]) + '</td>').join('') + '</tr>');
+    document.getElementById('tab-rat').innerHTML = '<table class="tabela-bi tabela-dre"><thead><tr><th>Negócio</th><th class="num">Faturamento (R$)</th><th class="num">Lucro líquido (R$)</th>' +
+        r.socios.map(s => '<th class="num">' + esc(socioRotulo(s)) + ' (R$)</th>').join('') + '</tr></thead><tbody>' + linhas.join('') + '</tbody></table>' +
+        (Math.abs(r.semDividir) >= 0.01 ? '<div class="small mt-2" style="color:#c0392b">⚠ ' + brl(r.semDividir) + ' do lucro ficaram sem dono: há negócio cuja participação não soma 100%. Ajuste em ⚙ Sócios e participações.</div>' : '');
+    document.getElementById('tab-rat-mes').innerHTML = '<table class="tabela-bi tabela-dre"><thead><tr><th>Sócio</th>' + r.mensal.map(x => '<th class="num">' + esc(rotuloMes(db.meses[x.m])) + '</th>').join('') + '<th class="num">Total</th></tr></thead><tbody>' +
+        r.socios.map(s => '<tr><td><strong>' + esc(socioRotulo(s)) + '</strong></td>' + r.mensal.map(x => '<td class="num' + classeValor(x.v[s]) + '">' + num(x.v[s]) + '</td>').join('') +
+            '<td class="num fw-bold' + classeValor(r.porSocio[s]) + '">' + num(r.porSocio[s]) + '</td></tr>').join('') +
+        '<tr class="total"><td>Lucro líquido</td>' + r.mensal.map(x => '<td class="num' + classeValor(x.ll) + '">' + num(x.ll) + '</td>').join('') + '<td class="num' + classeValor(tll) + '">' + num(tll) + '</td></tr></tbody></table>';
+}
+
+// ---- Janela "⚙ Sócios e participações" ----
+let sociosEdicao = null;
+function abrirSocios() {
+    sociosEdicao = JSON.parse(JSON.stringify(configSocios()));
+    desenharSocios();
+    document.getElementById('socios-msg').textContent = '';
+    document.getElementById('painel-socios').classList.remove('hidden');
+}
+function fecharSocios() { document.getElementById('painel-socios').classList.add('hidden'); }
+function desenharSocios() {
+    const c = sociosEdicao, S = c.socios;
+    const inp = (lin, s, v) => '<input type="number" min="0" max="100" step="0.01" class="form-control form-control-sm text-end socio-inp" style="width:74px" data-lin="' + lin + '" data-socio="' + esc(s) + '" value="' + (v ? v : '') + '" aria-label="Participação de ' + esc(socioRotulo(s)) + '">';
+    const soma = p => { const t = somaPart(p); return '<td class="num fw-bold" style="color:' + (Math.abs(t - 100) < 0.005 ? '#2E7D32' : '#c0392b') + '">' + t.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%</td>'; };
+    const linhas = c.negocios.map((n, i) => '<tr><td><input class="form-control form-control-sm socio-neg" data-lin="' + i + '" value="' + esc(n.nome) + '" style="min-width:120px" aria-label="Negócio"></td>' +
+        S.map(s => '<td>' + inp(i, s, n.p[s]) + '</td>').join('') + soma(n.p) +
+        '<td><button type="button" class="btn btn-sm btn-outline-danger py-0" onclick="sociosEdicao.negocios.splice(' + i + ',1);desenharSocios()" title="Remover negócio">🗑</button></td></tr>');
+    linhas.push('<tr><td><strong>' + NOME_DEMAIS + '</strong><div class="small text-muted">sem cadastro (ex.: ADMINISTRATIVO)</div></td>' + S.map(s => '<td>' + inp('d', s, c.demais[s]) + '</td>').join('') + soma(c.demais) + '<td></td></tr>');
+    const presentes = new Set(c.negocios.map(n => normBI(n.nome)));
+    const faltam = estado.db ? Array.from(new Set(estado.db.dic.neg)).filter(n => !presentes.has(normBI(n))).sort() : [];
+    document.getElementById('socios-lista').innerHTML =
+        '<div class="tabela-rolagem"><table class="tabela-bi tabela-dre"><thead><tr><th>Negócio</th>' +
+        S.map((s, k) => '<th>' + esc(socioRotulo(s)) + ' <button type="button" class="btn btn-link btn-sm p-0 text-danger" title="Remover sócio" onclick="removerSocio(' + k + ')">✕</button></th>').join('') +
+        '<th class="num">Soma</th><th></th></tr></thead><tbody>' + linhas.join('') + '</tbody></table></div>' +
+        '<div class="d-flex flex-wrap gap-2 mt-2 align-items-center">' +
+          '<select class="form-select form-select-sm" id="socios-novo-neg" style="max-width:220px"><option value="">+ Negócio do B.I.…</option>' + faltam.map(n => '<option>' + esc(n) + '</option>').join('') + '<option value="__outro__">Outro nome…</option></select>' +
+          '<button type="button" class="btn btn-sm btn-fc-contorno" onclick="adicionarNegocioSocios()">Incluir negócio</button>' +
+          '<input class="form-control form-control-sm" id="socios-novo-socio" placeholder="Nome do novo sócio" style="max-width:180px" maxlength="40">' +
+          '<button type="button" class="btn btn-sm btn-fc-contorno" onclick="adicionarSocio()">Incluir sócio</button></div>';
+    document.querySelectorAll('#socios-lista .socio-inp').forEach(el => el.addEventListener('input', () => {
+        const v = el.value === '' ? 0 : Number(el.value), alvo = el.dataset.lin === 'd' ? sociosEdicao.demais : sociosEdicao.negocios[Number(el.dataset.lin)].p;
+        if (v > 0) alvo[el.dataset.socio] = v; else delete alvo[el.dataset.socio];
+        const tr = el.closest('tr'), cel = tr.querySelector('td.num'), t = somaPart(alvo);
+        cel.textContent = t.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%'; cel.style.color = Math.abs(t - 100) < 0.005 ? '#2E7D32' : '#c0392b';
+    }));
+    document.querySelectorAll('#socios-lista .socio-neg').forEach(el => el.addEventListener('input', () => { sociosEdicao.negocios[Number(el.dataset.lin)].nome = el.value; }));
+}
+function adicionarNegocioSocios() {
+    const sel = document.getElementById('socios-novo-neg');
+    let nome = sel.value;
+    if (!nome) return;
+    if (nome === '__outro__') nome = '';
+    sociosEdicao.negocios.push({ nome: nome, p: {} });
+    desenharSocios();
+}
+function adicionarSocio() {
+    const el = document.getElementById('socios-novo-socio'), nome = el.value.replace(/\s+/g, ' ').trim().toUpperCase();
+    const msg = document.getElementById('socios-msg');
+    if (!nome) { msg.textContent = 'Digite o nome do sócio.'; return; }
+    if (sociosEdicao.socios.some(s => normBI(s) === normBI(nome))) { msg.textContent = 'Esse sócio já está na tabela.'; return; }
+    if (sociosEdicao.socios.length >= 8) { msg.textContent = 'Limite de 8 sócios.'; return; }
+    sociosEdicao.socios.push(nome); msg.textContent = '';
+    desenharSocios();
+}
+function removerSocio(k) {
+    const s = sociosEdicao.socios[k];
+    sociosEdicao.socios.splice(k, 1);
+    sociosEdicao.negocios.forEach(n => { delete n.p[s]; });
+    delete sociosEdicao.demais[s];
+    desenharSocios();
+}
+async function salvarSocios() {
+    const msg = document.getElementById('socios-msg'), c = sociosEdicao;
+    c.negocios = c.negocios.map(n => ({ nome: String(n.nome || '').replace(/\s+/g, ' ').trim(), p: n.p })).filter(n => n.nome || somaPart(n.p));
+    if (!c.socios.length) { msg.textContent = '⚠️ Cadastre pelo menos um sócio.'; return; }
+    const vistos = {};
+    for (const n of c.negocios) {
+        if (!n.nome) { msg.textContent = '⚠️ Há uma linha sem o nome do negócio.'; return; }
+        if (vistos[normBI(n.nome)]) { msg.textContent = '⚠️ O negócio "' + n.nome + '" aparece duas vezes.'; return; }
+        vistos[normBI(n.nome)] = 1;
+        if (Math.abs(somaPart(n.p) - 100) >= 0.005) { msg.textContent = '⚠️ As participações de "' + n.nome + '" somam ' + somaPart(n.p).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%. Precisam somar 100%.'; return; }
+    }
+    if (Math.abs(somaPart(c.demais) - 100) >= 0.005) { msg.textContent = '⚠️ As participações de "' + NOME_DEMAIS + '" somam ' + somaPart(c.demais).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%. Precisam somar 100%.'; return; }
+    estado.socios = JSON.parse(JSON.stringify(c));
+    try { localStorage.setItem(chaveSocios(), JSON.stringify(estado.socios)); } catch (e) {}
+    msg.textContent = 'Salvando…';
+    if (estado.db && estado.aba === 'rat') desenharAba();
+    try { await chamar({ action: 'biFinConfigSalvar', cpf: cpfLogado, nome: '__SOCIOS__', config: estado.socios }); }
+    catch (e) { msg.textContent = '⚠️ Aplicado neste navegador, mas não foi possível salvar na planilha: ' + e.message; return; }
+    fecharSocios();
 }
 </script>
 </body>

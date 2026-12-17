@@ -1066,7 +1066,7 @@ function diagnosticoDesempenho(cpf) {
   return { success: true, msAbrirPlanilha: msAbrir, abas: abas };
 }
 
-const VERSAO_SCRIPT = '2026-12-15-r238';
+const VERSAO_SCRIPT = '2026-12-17-r239';
 function getVersaoScript() { return { versao: VERSAO_SCRIPT }; }
 
 // Permite verificar a versao publicada ABRINDO A URL DIRETO NO NAVEGADOR,
@@ -8671,6 +8671,29 @@ function biFinValidarRateios_(cfg) {
   });
   return { regras: regras };
 }
+// r239: sócios e participações da aba Rateio do B.I.
+// {socios:[NOME], negocios:[{nome, p:{SOCIO: %}}], demais:{SOCIO: %}} — cada linha soma 100%
+function biFinValidarSocios_(cfg) {
+  if (!cfg || typeof cfg !== 'object' || !Array.isArray(cfg.socios) || !Array.isArray(cfg.negocios)) return null;
+  var txt = function(x, n) { return String(x == null ? '' : x).replace(/\s+/g, ' ').trim().slice(0, n); };
+  var socios = [], vistos = {};
+  cfg.socios.slice(0, 8).forEach(function(s) { s = txt(s, 40).toUpperCase(); if (s && !vistos[s]) { vistos[s] = 1; socios.push(s); } });
+  if (!socios.length) return null;
+  var part = function(p) {
+    var out = {}, soma = 0;
+    socios.forEach(function(s) { var v = Number(p && p[s]); if (isFinite(v) && v > 0 && v <= 100) { out[s] = Math.round(v * 100) / 100; soma += out[s]; } });
+    return Math.abs(soma - 100) < 0.01 ? out : null;
+  };
+  var negocios = [], vn = {};
+  for (var i = 0; i < Math.min(cfg.negocios.length, 80); i++) {
+    var n = cfg.negocios[i] || {}, nome = txt(n.nome, 80), k = biFinNorm_(nome);
+    if (!nome || vn[k]) return null;
+    var p = part(n.p); if (!p) return null;
+    vn[k] = 1; negocios.push({ nome: nome, p: p });
+  }
+  var demais = part(cfg.demais); if (!demais) return null;
+  return { socios: socios, negocios: negocios, demais: demais };
+}
 function biFinValidarConfig_(cfg) {
   // r216: aceita qualquer identificador de card válido (nome curto), para nenhum card novo ser descartado ao salvar;
   // os da lista BI_FIN_CARDS_VALIDOS que faltarem entram no fim da ordem (ocultos se a arrumação não os tinha).
@@ -8722,7 +8745,7 @@ function biFinConfigListar(cpf) {
   if (getPerfilPorCPF(cpf) !== 'DIRETOR') return { error: 'Acesso restrito à Diretoria.' };
   var alvo = normalizarCPF(cpf);
   var dados = biFinAbaConfigs_().getDataRange().getValues();
-  var atual = null, filtros = null, pessoas = null, rateios = null, lista = [];
+  var atual = null, filtros = null, pessoas = null, rateios = null, socios = null, lista = [];   // r239: + socios
   for (var i = 1; i < dados.length; i++) {
     if (normalizarCPF(dados[i][0]) !== alvo) continue;
     var nome = String(dados[i][1] || '');
@@ -8731,13 +8754,14 @@ function biFinConfigListar(cpf) {
     if (nome === '__FILTROS__') { filtros = biFinValidarFiltros_(bruto); continue; }
     if (nome === '__PESSOAS__') { pessoas = biFinValidarPessoas_(bruto); continue; }   // r193
     if (nome === '__RATEIOS__') { rateios = biFinValidarRateios_(bruto); continue; }   // r219
+    if (nome === '__SOCIOS__') { socios = biFinValidarSocios_(bruto); continue; }      // r239
     var cfg = biFinValidarConfig_(bruto);
     if (!cfg) continue;
     if (nome === '__ATUAL__') atual = cfg;
     else lista.push({ nome: nome, config: cfg });
   }
   lista.sort(function(a, b) { return a.nome.localeCompare(b.nome, 'pt-BR'); });
-  return { success: true, atual: atual, filtros: filtros, pessoas: pessoas, rateios: rateios, lista: lista };
+  return { success: true, atual: atual, filtros: filtros, pessoas: pessoas, rateios: rateios, socios: socios, lista: lista };
 }
 
 function biFinConfigSalvar(cpf, nome, config) {
@@ -8745,7 +8769,7 @@ function biFinConfigSalvar(cpf, nome, config) {
   nome = String(nome || '').replace(/\s+/g, ' ').trim();
   if (!nome) return { error: 'Dê um nome para a configuração.' };
   if (nome.length > 60) return { error: 'Use um nome com até 60 caracteres.' };
-  var cfg = nome === '__FILTROS__' ? biFinValidarFiltros_(config) : nome === '__PESSOAS__' ? biFinValidarPessoas_(config) : nome === '__RATEIOS__' ? biFinValidarRateios_(config) : biFinValidarConfig_(config);   // r193 · r219
+  var cfg = nome === '__FILTROS__' ? biFinValidarFiltros_(config) : nome === '__PESSOAS__' ? biFinValidarPessoas_(config) : nome === '__RATEIOS__' ? biFinValidarRateios_(config) : nome === '__SOCIOS__' ? biFinValidarSocios_(config) : biFinValidarConfig_(config);   // r193 · r219 · r239
   if (!cfg) return { error: nome === '__FILTROS__' ? 'Filtros inválidos ou grandes demais para salvar.' : 'Configuração inválida.' };
   var alvo = normalizarCPF(cpf);
   var lock = LockService.getScriptLock();
