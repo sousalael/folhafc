@@ -231,6 +231,14 @@
         .meta-analise { font-size: .8rem; color: var(--fc-texto-suave); background: var(--fc-fundo); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
         .alerta-analise { background: #fff7ec; border: 1px solid #f2c894; color: #8a5a1c; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; font-size: .85rem; }
         .rec-analise li { margin-bottom: 8px; }
+        /* r240: história, ponte e duas leituras */
+        .historia-analise { background: #f3f9ec; border-left: 5px solid var(--fc-acao, #5DC500); border-radius: 8px; padding: 10px 14px 2px; margin-bottom: 8px; }
+        .img-ponte { width: 100%; height: auto; border: 1px solid var(--fc-borda); border-radius: 10px; margin-bottom: 8px; }
+        .bloco-analise { border: 1px solid var(--fc-borda); border-radius: 12px; overflow: hidden; margin-top: 18px; }
+        .bloco-cab { background: var(--bloco-cor); color: #fff; padding: 10px 14px; font-weight: 700; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+        .bloco-cab small { font-weight: 400; opacity: .92; }
+        .bloco-corpo { padding: 4px 16px 10px; }
+        .bloco-corpo h6 { font-size: .96rem; font-weight: 700; color: var(--fc-primaria); margin: 14px 0 6px; }
         .rec-analise li span { color: var(--fc-texto-suave); font-size: .86rem; }
         .sr-only { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
@@ -1064,7 +1072,7 @@ function montarFatosAnalise(db, ctx) {
         return { nome: db.dic.neg[n], atual: a, lucro: lucro(a), margem: a.fat ? lucro(a) / a.fat : null, custoFat: a.fat ? a.custo / a.fat : null,
                  yoy: y ? { fat: y.fat, custo: y.custo, lucro: lucro(y) } : null, ant: p ? { fat: p.fat, custo: p.custo, lucro: lucro(p) } : null };
     }).sort((a, b) => (campoFoco === 'fat' ? b.atual.fat - a.atual.fat : b.atual.custo - a.atual.custo)) : null;
-    return {
+    const fatosR = {
         aba: ctx.aba, meses: meses, comp: comp, atual: atual, yoy: yoy, ant: ant,
         mesesYoYComDados: pY.mesesComDados, mesesAntComDados: pA.mesesComDados,
         fatoresYoY: fatores(yoy), fatoresAnt: fatores(ant),
@@ -1078,6 +1086,8 @@ function montarFatosAnalise(db, ctx) {
         receitas: Array.from(atual.receitas.entries()).map(([c, v]) => ({ nome: db.dic.conta[c], valor: v })),
         porNegocio: porNegocio
     };
+    fatosR.pontes = pontesFinanceiras(fatosR, db);   // r240
+    return fatosR;
 }
 
 // ---------- r147: motor das abas Margem por Operação, DRE Gerencial e Diagnóstico de Vazamentos ----------
@@ -3114,6 +3124,19 @@ function montarPacoteIA(fatos, abaDef, filtrosTxt) {
         faturamento_ano_anterior: n.yoy ? R(n.yoy.fat) : 'indisponível', custo_ano_anterior: n.yoy ? R(n.yoy.custo) : 'indisponível',
         faturamento_periodo_anterior: n.ant ? R(n.ant.fat) : 'indisponível', custo_periodo_anterior: n.ant ? R(n.ant.custo) : 'indisponível'
     }));
+    // r240: ponte do resultado, destaques e custo da aba por negócio
+    const F = fmtAnalise(perm);
+    pacote.pontes = pontesParaPacote(fatos.pontes, F);
+    pacote.destaques = destaquesAnalise(estado.db, estado.cascata.efetivo, fatos.meses, fatos.yoy ? fatos.comp.yoy : [], F);
+    if (!ro) {
+        const negs = Array.from(fatos.atual.negocio.entries()).filter(e => Math.abs(e[1].custo) > 0.005).sort((a, b) => b[1].custo - a[1].custo).slice(0, 12);
+        if (negs.length) pacote.custo_da_aba_por_negocio = negs.map(([n, x]) => {
+            const y = fatos.yoy ? (fatos.yoy.negocio.get(n) || { fat: 0, custo: 0 }) : null;
+            return { negocio: estado.db.dic.neg[n], custo: R(x.custo), faturamento: R(x.fat), custo_sobre_faturamento: x.fat ? P(x.custo / x.fat) : 'sem faturamento',
+                     custo_ano_anterior: y ? R(y.custo) : 'indisponível', variacao_do_custo: y ? R(x.custo - y.custo) : 'indisponível',
+                     custo_sobre_faturamento_ano_anterior: y && y.fat ? P(y.custo / y.fat) : 'indisponível' };
+        });
+    }
     return { pacote: pacote, permitidos: perm };
 }
 
@@ -3122,8 +3145,10 @@ function valoresInvalidos(analise, permitidos) {
     const textos = [];
     const add = t => { if (t) textos.push(String(t)); };
     add(analise.titulo); (analise.resumo || []).forEach(add);
-    (analise.secoes || []).forEach(s => { add(s.titulo); (s.paragrafos || []).forEach(add); });
-    (analise.recomendacoes || []).forEach(r => { add(r.acao); add(r.base); });
+    (analise.blocos || []).forEach(b => {   // r240: duas leituras
+        (b.secoes || []).forEach(s => { add(s.titulo); (s.paragrafos || []).forEach(add); });
+        (b.recomendacoes || []).forEach(r => { add(r.acao); add(r.base); });
+    });
     const tudo = textos.join(' \n ');
     const achados = (tudo.match(/R\$\s?[−-]?\s?[\d.]+(?:,\d+)?/g) || []).concat(tudo.match(/[−-]?\d[\d.]*(?:,\d+)?\s?(?:%|p\.p\.)/g) || []);
     const ruins = [];
@@ -3134,15 +3159,15 @@ function lerJSONIA(txt) {
     let t = String(txt || '').replace(/```json|```/g, '').trim();
     const i = t.indexOf('{'), j = t.lastIndexOf('}');
     if (i < 0 || j < 0) throw new Error('A IA não devolveu a análise no formato esperado.');
-    const o = JSON.parse(t.slice(i, j + 1));
-    if (!Array.isArray(o.resumo) || !Array.isArray(o.secoes)) throw new Error('A IA não devolveu a análise no formato esperado.');
-    o.recomendacoes = Array.isArray(o.recomendacoes) ? o.recomendacoes : [];
-    return o;
+    return normalizarAnalise(JSON.parse(t.slice(i, j + 1)));   // r240
 }
 
 // ---------- Texto automatico (contingencia): so frases montadas com os dados ----------
-function analiseAutomatica(pc) {
-    if (pc.tipoAba === 'nova') return analiseAutomaticaNova(pc);   // r147
+function analiseAutomatica(pc) {   // r240: sempre no formato das duas leituras
+    const v = pc.tipoAba === 'rateio' ? analiseAutomaticaRateio(pc) : pc.tipoAba === 'nova' ? analiseAutomaticaNova(pc) : analiseAutomaticaAntiga(pc);
+    return montarAutomaticaV2(v, pc);
+}
+function analiseAutomaticaAntiga(pc) {
     const ro = /Resultado/.test(pc.foco);
     const ind = nome => pc.indicadores.find(x => x.indicador.indexOf(nome) === 0);
     const resumo = [], secoes = [], rec = [];
@@ -3207,6 +3232,480 @@ function analiseAutomaticaNova(pc) {
     return { titulo: 'Análise — ' + pc.aba, resumo: resumo, secoes: secoes, recomendacoes: rec };
 }
 
+// =====================================================================
+// r240: ANÁLISE EM DUAS LEITURAS — Desempenho Operacional e Leitura Estratégica
+// + "A história do período" + ponte do resultado (vs ano anterior e vs período
+// anterior) + destaques calculados (concentração, negócios, operações no prejuízo,
+// meses, qualidade do crescimento). Todos os números saem daqui; a IA só escreve.
+// =====================================================================
+const BLOCOS_ANALISE = [
+    { k: 'desempenho_operacional', titulo: 'Desempenho Operacional', sub: 'O que mexeu nos números e onde agir', rec: 'Pontos de controle', cor: '#0a3a68' },
+    { k: 'leitura_estrategica', titulo: 'Leitura Estratégica', sub: 'Qualidade do resultado, riscos e decisões', rec: 'Decisões para a diretoria', cor: '#E8872B' }
+];
+// Formatadores que registram cada valor escrito como "permitido" para a conferência do texto da IA
+function fmtAnalise(perm) {
+    const R = v => { const t = brl(v); perm.add(normNumero(t)); return t; };
+    const P = v => {
+        if (v === null || v === undefined || !isFinite(v)) return 'indisponível';
+        const t = pct(v); perm.add(normNumero(t)); perm.add(normNumero(pct(v, 0))); return t;
+    };
+    const PP = v => {
+        if (v === null || v === undefined || !isFinite(v)) return 'indisponível';
+        const t = (v * 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' p.p.'; perm.add(normNumero(t)); return t;
+    };
+    const I = v => fmtNum.format(v || 0);
+    return { R: R, P: P, PP: PP, I: I };
+}
+function idxDeMeses(db, lista) { return new Set((lista || []).map(t => idxMesTexto(db, t)).filter(x => x !== undefined)); }
+// Faturamento e unidades atendidas (unidades com faturamento no período)
+function unidadesFat(db, linhas) {
+    const m = new Map(); let fat = 0;
+    for (let j = 0; j < linhas.length; j++) {
+        const i = linhas[j];
+        if (db.conta[i] !== db.contaFatIdx || !db.fat[i]) continue;
+        fat += db.fat[i]; m.set(db.uni[i], (m.get(db.uni[i]) || 0) + db.fat[i]);
+    }
+    let u = 0; m.forEach(v => { if (v > 0.005) u++; });
+    return { fat: fat, u: u };
+}
+
+// ---------- Ponte do resultado ----------
+// Do valor do período de comparação ao valor do período, passo a passo. Os passos
+// fecham EXATAMENTE a diferença (o resto vai para "Demais ...").
+function montarPonte(c) {
+    const passos = (c.fixos || []).filter(p => Math.abs(p.v) >= 0.005);
+    const outros = (c.outros || []).filter(p => Math.abs(p.v) >= 0.005).sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
+    const max = c.maxOutros || 6;
+    outros.slice(0, max).forEach(p => passos.push(p));
+    let demais = outros.slice(max).reduce((a, p) => a + p.v, 0);
+    const soma = passos.reduce((a, p) => a + p.v, 0) + demais;
+    demais += (c.fim.v - c.inicio.v) - soma;
+    if (Math.abs(demais) >= 0.005) passos.push({ nome: c.nomeDemais || 'Demais', v: demais });
+    return { titulo: c.titulo, comparacao: c.comparacao, sentido: c.sentido, inicio: c.inicio, fim: c.fim, passos: passos };
+}
+function passosFaturamento(f1, u1, f0, u0, rotVol, rotVal) {
+    const e = efeitoVolumeValor(f1, u1, f0, u0);
+    if (!e) return [{ nome: 'Faturamento', v: f1 - f0 }];
+    return [{ nome: rotVol || 'Faturamento: volume (unidades atendidas)', v: e.volume }, { nome: rotVal || 'Faturamento: valor por unidade', v: e.valor }];
+}
+function difMapa(mA, mB, campo, nomeFn, sinal) {
+    const ks = new Set([...mA.keys(), ...mB.keys()]), l = [];
+    ks.forEach(k => {
+        const a = mA.get(k), b = mB.get(k);
+        const va = a === undefined ? 0 : (campo ? a[campo] || 0 : a), vb = b === undefined ? 0 : (campo ? b[campo] || 0 : b);
+        l.push({ nome: nomeFn(k), v: sinal * (va - vb) });
+    });
+    return l;
+}
+// Lista de comparações: ano anterior e período anterior (só uma, se forem o mesmo período)
+function comparacoesPonte(comp, temY, temA) {
+    const out = [];
+    if (temY) out.push({ rot: 'vs mesmo período do ano anterior', meses: comp.yoy, chave: 'yoy' });
+    if (temA && comp.anterior.join() !== comp.yoy.join()) out.push({ rot: 'vs período imediatamente anterior', meses: comp.anterior, chave: 'ant' });
+    return out;
+}
+// Abas Resultado Operacional e de custo (usam os fatos de montarFatosAnalise)
+function pontesFinanceiras(f, db) {
+    const out = [], ro = f.aba === 'ro';
+    comparacoesPonte(f.comp, !!f.yoy, !!f.ant).forEach(c => {
+        const b = c.chave === 'yoy' ? f.yoy : f.ant, a = f.atual, per = periodoTexto(c.meses);
+        if (ro) {
+            out.push(montarPonte({ titulo: 'Ponte do lucro operacional', comparacao: c.rot, sentido: 'lucro',
+                inicio: { nome: 'Lucro ' + per, v: b.lucro }, fim: { nome: 'Lucro do período', v: a.lucro },
+                fixos: passosFaturamento(a.fat, a.unidades, b.fat, b.unidades).concat([{ nome: 'Imposto', v: -(a.imp - b.imp) }]),
+                outros: difMapa(a.conta, b.conta, 'custo', k => db.dic.conta[k], -1), maxOutros: 6, nomeDemais: 'Demais contas' }));
+        } else {
+            out.push(montarPonte({ titulo: 'Ponte do custo da aba', comparacao: c.rot, sentido: 'custo',
+                inicio: { nome: 'Custo ' + per, v: b.custo }, fim: { nome: 'Custo do período', v: a.custo },
+                fixos: [], outros: difMapa(a.setor, b.setor, 'custo', k => db.dic.setor[k], 1), maxOutros: 7, nomeDemais: 'Demais setores' }));
+        }
+    });
+    return out;
+}
+function custoPorContaLinhas(db, linhas) {
+    const m = new Map(); let t = 0;
+    linhas.forEach(i => { if (db.conta[i] === db.contaFatIdx || !db.custo[i]) return; t += db.custo[i]; m.set(db.conta[i], (m.get(db.conta[i]) || 0) + db.custo[i]); });
+    return { total: t, m: m };
+}
+function custoDiretoPorConta(o) {
+    const m = new Map();
+    o.lista.forEach(x => x.contas.forEach((v, c) => m.set(c, (m.get(c) || 0) + v)));
+    return m;
+}
+// Abas DRE Gerencial, Margem por Operação e Diagnóstico de Vazamentos
+function pontesNova(abaId, db, ef, L, comp, iY, iA) {
+    const out = [];
+    comparacoesPonte(comp, iY.size > 0, iA.size > 0).forEach(c => {
+        const L0 = linhasTodasContas(db, ef, c.chave === 'yoy' ? iY : iA), per = periodoTexto(c.meses);
+        if (abaId === 'dre') {
+            const d1 = calcularDRE(db, L).total, d0 = calcularDRE(db, L0).total, u1 = unidadesFat(db, L), u0 = unidadesFat(db, L0);
+            out.push(montarPonte({ titulo: 'Ponte do lucro líquido', comparacao: c.rot, sentido: 'lucro',
+                inicio: { nome: 'Lucro líquido ' + per, v: d0.ll }, fim: { nome: 'Lucro líquido do período', v: d1.ll },
+                fixos: passosFaturamento(d1.fat, u1.u, d0.fat, u0.u).concat([{ nome: 'Imposto', v: -(d1.imp - d0.imp) }]),
+                outros: CAMADAS_DRE.map((cm, k) => ({ nome: cm[1], v: -(d1.camadas[k] - d0.camadas[k]) })), maxOutros: 8, nomeDemais: 'Demais' }));
+        } else if (abaId === 'ops') {
+            const o1 = calcularOperacoes(db, L), o0 = calcularOperacoes(db, L0);
+            out.push(montarPonte({ titulo: 'Ponte da margem direta das operações', comparacao: c.rot, sentido: 'lucro',
+                inicio: { nome: 'Margem direta ' + per, v: o0.margem }, fim: { nome: 'Margem direta do período', v: o1.margem },
+                fixos: passosFaturamento(o1.fat, o1.qtd, o0.fat, o0.qtd, 'Faturamento: volume (nº de operações)', 'Faturamento: valor por operação'),
+                outros: difMapa(custoDiretoPorConta(o1), custoDiretoPorConta(o0), null, k => db.dic.conta[k], -1), maxOutros: 6, nomeDemais: 'Demais contas' }));
+        } else {
+            const c1 = custoPorContaLinhas(db, L), c0 = custoPorContaLinhas(db, L0);
+            out.push(montarPonte({ titulo: 'Ponte do custo total', comparacao: c.rot, sentido: 'custo',
+                inicio: { nome: 'Custo total ' + per, v: c0.total }, fim: { nome: 'Custo total do período', v: c1.total },
+                fixos: [], outros: difMapa(c1.m, c0.m, null, k => db.dic.conta[k], 1), maxOutros: 8, nomeDemais: 'Demais contas' }));
+        }
+    });
+    return out;
+}
+function pontesParaPacote(pontes, F) {
+    return (pontes || []).map(p => ({
+        titulo: p.titulo, comparacao: p.comparacao,
+        leitura: p.sentido === 'custo' ? 'Cada passo é quanto o custo aumentou (valor positivo) ou diminuiu (valor negativo) em relação ao ponto de partida.'
+                                       : 'Cada passo é quanto o item somou (valor positivo) ou tirou (valor negativo) do resultado em relação ao ponto de partida.',
+        ponto_de_partida: { item: p.inicio.nome, valor: F.R(p.inicio.v) },
+        passos_em_ordem: p.passos.map(s => ({ item: s.nome, efeito: F.R(s.v) })),
+        ponto_de_chegada: { item: p.fim.nome, valor: F.R(p.fim.v) },
+        variacao_total: F.R(p.fim.v - p.inicio.v) + (p.inicio.v ? ' (' + F.P((p.fim.v - p.inicio.v) / Math.abs(p.inicio.v)) + ')' : '')
+    }));
+}
+
+// ---------- Destaques (fatos extras para as duas leituras) ----------
+function destaquesAnalise(db, ef, mesesTexto, mesesYoY, F) {
+    const iAt = idxDeMeses(db, mesesTexto), iY = idxDeMeses(db, mesesYoY);
+    const L = linhasTodasContas(db, ef, iAt), LY = iY.size ? linhasTodasContas(db, ef, iY) : null;
+    const d = calcularDRE(db, L), dY = LY && LY.length ? calcularDRE(db, LY) : null;
+    const out = {};
+    // Concentração de clientes (faturamento)
+    const fatCli = new Map(); let fatTot = 0;
+    L.forEach(i => { if (db.conta[i] === db.contaFatIdx && db.fat[i]) { fatTot += db.fat[i]; fatCli.set(db.cli[i], (fatCli.get(db.cli[i]) || 0) + db.fat[i]); } });
+    const cl = Array.from(fatCli.entries()).filter(e => e[1] > 0.005).sort((a, b) => b[1] - a[1]);
+    const somaN = n => cl.slice(0, n).reduce((a, e) => a + e[1], 0);
+    out.concentracao_de_clientes = fatTot > 0 && cl.length ? {
+        clientes_com_faturamento: F.I(cl.length), maior_cliente: db.dic.cli[cl[0][0]], faturamento_do_maior_cliente: F.R(cl[0][1]),
+        participacao_do_maior_cliente: F.P(cl[0][1] / fatTot), tres_maiores_clientes: cl.slice(0, 3).map(e => db.dic.cli[e[0]]).join(', '),
+        participacao_dos_tres_maiores: F.P(somaN(3) / fatTot), participacao_dos_cinco_maiores: F.P(somaN(5) / fatTot)
+    } : 'sem faturamento no período';
+    // Resultado por negócio (DRE)
+    const negs = [];
+    d.porNeg.forEach((x, n) => { if (Math.abs(x.fat) < 0.005 && Math.abs(x.ll) < 0.005) return; negs.push({ x: x, n: n, y: dY ? dY.porNeg.get(n) : null }); });
+    negs.sort((a, b) => b.x.ll - a.x.ll);
+    if (negs.length) {
+        out.resultado_por_negocio = negs.slice(0, 14).map(o => {
+            const yl = o.y ? o.y.ll : 0, mA = o.x.fat ? o.x.ll / o.x.fat : null, mY = o.y && o.y.fat ? o.y.ll / o.y.fat : null;
+            return { negocio: db.dic.neg[o.n], faturamento: F.R(o.x.fat), lucro_liquido: F.R(o.x.ll), margem_liquida: mA === null ? 'sem faturamento' : F.P(mA),
+                     participacao_no_lucro_liquido_total: d.total.ll > 0 ? F.P(o.x.ll / d.total.ll) : 'indisponível (lucro total não positivo)',
+                     lucro_liquido_ano_anterior: dY ? F.R(yl) : 'indisponível', variacao_do_lucro_vs_ano_anterior: dY ? F.R(o.x.ll - yl) : 'indisponível',
+                     margem_liquida_ano_anterior: mY === null ? 'indisponível' : F.P(mY), variacao_da_margem: mA !== null && mY !== null ? F.PP(mA - mY) : 'indisponível' };
+        });
+        out.observacao_resultado_por_negocio = 'Lucro líquido como na DRE Gerencial (todas as contas, exceto ADIANTAMENTO, com o rateio de contas aplicado), com os filtros da tela.';
+    }
+    // Operações no prejuízo (margem direta negativa)
+    const o = calcularOperacoes(db, L);
+    if (o.qtd) {
+        const neg = o.lista.filter(x => x.margem < -0.005), porCli = new Map();
+        neg.forEach(x => { const c = porCli.get(x.cli) || { q: 0, v: 0 }; c.q++; c.v += x.margem; porCli.set(x.cli, c); });
+        out.operacoes_no_prejuizo = {
+            operacoes_no_periodo: F.I(o.qtd), operacoes_com_margem_direta_negativa: F.I(neg.length),
+            margem_direta_somada_dessas_operacoes: F.R(neg.reduce((a, x) => a + x.margem, 0)),
+            principais_clientes: Array.from(porCli.entries()).sort((a, b) => a[1].v - b[1].v).slice(0, 5)
+                .map(([c, v]) => ({ cliente: db.dic.cli[c], operacoes: F.I(v.q), margem_direta: F.R(v.v) })),
+            observacao: 'Operação = cliente + loja + dia com faturamento. Margem direta = faturamento da operação menos o custo lançado nela.'
+        };
+    }
+    // Melhor e pior mês pelo resultado líquido
+    const ms = Array.from(d.mensal.entries()).filter(e => Math.abs(e[1].fat) > 0.005).map(([m, x]) => ({ m: m, x: x, mg: x.ll / x.fat }));
+    if (ms.length >= 2) {
+        ms.sort((a, b) => b.mg - a.mg);
+        const desc = e => ({ mes: rotuloMes(db.meses[e.m]), faturamento: F.R(e.x.fat), lucro_liquido: F.R(e.x.ll), margem_liquida: F.P(e.mg) });
+        out.meses_pelo_resultado_liquido = { melhor_mes: desc(ms[0]), pior_mes: desc(ms[ms.length - 1]),
+            meses_com_prejuizo: ms.filter(e => e.x.ll < -0.005).map(e => rotuloMes(db.meses[e.m])).sort().join(', ') || 'nenhum' };
+    }
+    // Qualidade do crescimento (volume x valor por unidade x custo por unidade)
+    if (LY && LY.length) {
+        const u1 = unidadesFat(db, L), u0 = unidadesFat(db, LY);
+        if (u1.u && u0.u) {
+            const fpu1 = u1.fat / u1.u, fpu0 = u0.fat / u0.u, cpu1 = d.total.custo8 / u1.u, cpu0 = dY.total.custo8 / u0.u;
+            out.qualidade_do_crescimento_vs_ano_anterior = {
+                unidades_atendidas: F.I(u1.u), unidades_atendidas_ano_anterior: F.I(u0.u),
+                faturamento_por_unidade: F.R(fpu1), faturamento_por_unidade_ano_anterior: F.R(fpu0), variacao_do_faturamento_por_unidade: fpu0 ? F.P((fpu1 - fpu0) / Math.abs(fpu0)) : 'indisponível',
+                custo_total_por_unidade: F.R(cpu1), custo_total_por_unidade_ano_anterior: F.R(cpu0), variacao_do_custo_por_unidade: cpu0 ? F.P((cpu1 - cpu0) / Math.abs(cpu0)) : 'indisponível',
+                margem_liquida: F.P(d.total.margem), margem_liquida_ano_anterior: F.P(dY.total.margem),
+                variacao_da_margem: d.total.margem !== null && dY.total.margem !== null ? F.PP(d.total.margem - dY.total.margem) : 'indisponível',
+                observacao: 'Custo total = as 8 contas da DRE Gerencial. Unidade atendida = cliente + loja com faturamento no período.'
+            };
+        }
+    }
+    return out;
+}
+
+// ---------- Aba Rateio: pacote próprio ----------
+function dbSemRateio() {
+    if (!estado.resBruto) return null;
+    if (estado.db0Fonte !== estado.resBruto) { estado.db0 = prepararBase(estado.resBruto); estado.db0Fonte = estado.resBruto; }
+    return estado.db0;
+}
+function linhasSemRateio(db0, db, ef, idxMeses) {
+    const uniSet = ef.uni ? new Set(Array.from(ef.uni).map(u => db.uniChave[u])) : null, out = [];
+    for (let i = 0; i < db0.n; i++) {
+        if (!idxMeses.has(db0.mes[i])) continue;
+        if (ef.neg && !ef.neg.has(db0.neg[i])) continue;
+        if (ef.cli && !ef.cli.has(db0.cli[i])) continue;
+        if (ef.tipo && !ef.tipo.has(db0.tipo[i])) continue;
+        if (uniSet && !uniSet.has(db0.uniChave[db0.uni[i]])) continue;
+        out.push(i);
+    }
+    return out;
+}
+function montarPacoteRateio(abaDef, filtrosTxt) {
+    const db = estado.db, ef = estado.cascata.efetivo, cfg = configSocios();
+    const L = linhasTodasContas(db, ef, null), meses = mesesDoContexto(db, L);
+    if (!meses.length) return null;
+    const comp = periodosComparacao(meses), iAt = idxDeMeses(db, meses), iY = idxDeMeses(db, comp.yoy), iA = idxDeMeses(db, comp.anterior);
+    const LY = iY.size ? linhasTodasContas(db, ef, iY) : null, LA = iA.size ? linhasTodasContas(db, ef, iA) : null;
+    const r = calcularRateioSocios(db, L, cfg), ry = LY ? calcularRateioSocios(db, LY, cfg) : null, ra = LA ? calcularRateioSocios(db, LA, cfg) : null;
+    const perm = new Set(), F = fmtAnalise(perm), R = F.R, P = F.P;
+    const socios = r.socios, nomeS = socioRotulo;
+    const varr = (a, b) => b === null || b === undefined ? 'indisponível' : R(a - b) + (b ? ' (' + P((a - b) / Math.abs(b)) + ')' : '');
+    const linhasInd = [{ nome: 'Lucro líquido a dividir', a: r.total.ll, y: ry ? ry.total.ll : null, p: ra ? ra.total.ll : null }]
+        .concat(socios.map(s => ({ nome: 'Lucro de ' + nomeS(s), a: r.porSocio[s], y: ry ? ry.porSocio[s] : null, p: ra ? ra.porSocio[s] : null })));
+    const indicadores = linhasInd.map(x => ({ indicador: x.nome, atual: R(x.a), ano_anterior: x.y === null ? 'indisponível' : R(x.y), variacao_ano_anterior: varr(x.a, x.y),
+                                              periodo_anterior: x.p === null ? 'indisponível' : R(x.p), variacao_periodo_anterior: varr(x.a, x.p) }));
+    const mapNeg = rr => { const m = new Map(); rr.negs.forEach(x => m.set(x.nome, { v: x.ll })); return m; };
+    const mapSoc = rr => { const m = new Map(); socios.forEach(s => m.set(nomeS(s), { v: rr.porSocio[s] })); return m; };
+    const fatores = rr => {
+        if (!rr) return 'indisponível (sem dados no período de comparação)';
+        const out = {};
+        [['lucro_liquido_por_negocio', mapNeg], ['lucro_por_socio', mapSoc]].forEach(([k, fn]) => {
+            const l = variacoesItens(fn(r), fn(rr), 'v', n => n, 10);
+            if (l.length) out[k] = l.map(x => ({ item: x.nome, atual: R(x.atual), comparacao: R(x.base), variacao: R(x.delta), variacao_pct: x.pct === null ? 'novo (sem valor na comparação)' : P(x.pct) }));
+        });
+        return out;
+    };
+    const efeitoSocio = (rr, s) => {
+        if (!rr) return 'indisponível';
+        const at = new Map(), base = new Map();
+        r.negs.forEach(x => at.set(x.nome, x.val[s] || 0)); rr.negs.forEach(x => base.set(x.nome, x.val[s] || 0));
+        const l = [];
+        new Set([...at.keys(), ...base.keys()]).forEach(k => { const dd = (at.get(k) || 0) - (base.get(k) || 0); if (Math.abs(dd) >= 0.005) l.push({ k: k, d: dd }); });
+        return l.sort((a, b) => Math.abs(b.d) - Math.abs(a.d)).slice(0, 5).map(x => ({ negocio: x.k, efeito_no_lucro_do_socio: R(x.d) }));
+    };
+    const partTxt = p => socios.filter(s => Number(p[s])).map(s => nomeS(s) + ' ' + P(Number(p[s]) / 100)).join('; ') || 'sem participação';
+    const prej = r.negs.filter(x => x.ll < -0.005);
+    const absorvido = {}; socios.forEach(s => { absorvido[s] = prej.reduce((a, x) => a + (x.val[s] || 0), 0); });
+    // Efeito do rateio de contas: mesmo período e filtros, sem e com as regras de rateio
+    let efeitoRateio = 'Nenhuma regra de rateio de contas ativa: o lucro de cada negócio é o que foi lançado nele.';
+    if (rateioAtivo()) {
+        const db0 = dbSemRateio();
+        if (db0) {
+            const r0 = calcularRateioSocios(db0, linhasSemRateio(db0, db, ef, iAt), cfg);
+            const sem = new Map(); r0.negs.forEach(x => sem.set(x.nome, x.ll));
+            const com = new Map(); r.negs.forEach(x => com.set(x.nome, x.ll));
+            const porNeg = [];
+            new Set([...sem.keys(), ...com.keys()]).forEach(k => {
+                const a = sem.get(k) || 0, b = com.get(k) || 0;
+                if (Math.abs(b - a) >= 0.005) porNeg.push({ negocio: k, lucro_sem_rateio: R(a), lucro_com_rateio: R(b), efeito: R(b - a), _d: b - a });
+            });
+            porNeg.sort((x, y) => Math.abs(y._d) - Math.abs(x._d)); porNeg.forEach(x => delete x._d);
+            efeitoRateio = {
+                observacao: 'Mesmo período e mesmos filtros: lucro de cada negócio sem as regras de rateio de contas e com elas. O total da empresa não muda; o rateio só troca o custo de negócio.',
+                regras_ativas: ((estado.rateios || {}).regras || []).filter(x => x.ativo && (x.contas || []).length && (x.negocios || []).length)
+                    .map(x => (x.nome || 'Regra') + ': contas ' + x.contas.join(', ') + '; negócios ' + x.negocios.join(', ')),
+                por_negocio: porNeg,
+                por_socio: socios.map(s => ({ socio: nomeS(s), lucro_sem_rateio: R(r0.porSocio[s]), lucro_com_rateio: R(r.porSocio[s]), efeito: R(r.porSocio[s] - r0.porSocio[s]) }))
+            };
+        }
+    }
+    const dados = {
+        regra: 'Lucro líquido de cada negócio (DRE Gerencial, já com o rateio de contas) × participação do sócio no negócio. Prejuízo também é dividido. Negócios sem participação cadastrada usam a linha "' + NOME_DEMAIS + '".',
+        participacoes: cfg.negocios.map(n => ({ negocio: n.nome, participacoes: partTxt(n.p) })).concat([{ negocio: NOME_DEMAIS, participacoes: partTxt(cfg.demais || {}) }]),
+        por_socio: socios.map(s => ({
+            socio: nomeS(s), lucro_no_periodo: R(r.porSocio[s]), participacao_no_lucro_total: r.total.ll > 0 ? P(r.porSocio[s] / r.total.ll) : 'indisponível (lucro total não positivo)',
+            lucro_ano_anterior: ry ? R(ry.porSocio[s]) : 'indisponível', variacao_vs_ano_anterior: ry ? varr(r.porSocio[s], ry.porSocio[s]) : 'indisponível',
+            lucro_periodo_anterior: ra ? R(ra.porSocio[s]) : 'indisponível', variacao_vs_periodo_anterior: ra ? varr(r.porSocio[s], ra.porSocio[s]) : 'indisponível',
+            negocios_que_mais_explicam_a_variacao_vs_ano_anterior: efeitoSocio(ry, s),
+            negocios_que_mais_explicam_a_variacao_vs_periodo_anterior: efeitoSocio(ra, s)
+        })),
+        divisao_por_negocio: r.negs.map(x => ({ negocio: x.nome + (x.demais ? ' (usa ' + NOME_DEMAIS + ')' : ''), faturamento: R(x.fat), lucro_liquido: R(x.ll),
+            por_socio: socios.filter(s => Math.abs(x.val[s] || 0) >= 0.005).map(s => ({ socio: nomeS(s), valor: R(x.val[s]) })) })),
+        negocios_com_prejuizo: prej.length ? prej.map(x => ({ negocio: x.nome, prejuizo: R(x.ll),
+            absorvido_por_socio: socios.filter(s => Math.abs(x.val[s] || 0) >= 0.005).map(s => ({ socio: nomeS(s), valor: R(x.val[s]) })) })) : 'nenhum negócio com prejuízo no período',
+        prejuizo_absorvido_por_socio: prej.length ? socios.map(s => ({ socio: nomeS(s), valor: R(absorvido[s]) })) : 'nenhum',
+        efeito_do_rateio_de_contas: efeitoRateio
+    };
+    const pontesRaw = comparacoesPonte(comp, !!ry, !!ra).map(c => {
+        const b = c.chave === 'yoy' ? ry : ra;
+        return montarPonte({ titulo: 'Ponte do lucro líquido a dividir', comparacao: c.rot, sentido: 'lucro',
+            inicio: { nome: 'Lucro a dividir ' + periodoTexto(c.meses), v: b.total.ll }, fim: { nome: 'Lucro a dividir do período', v: r.total.ll },
+            fixos: [], outros: difMapa(new Map(r.negs.map(x => [x.nome, x.ll])), new Map(b.negs.map(x => [x.nome, x.ll])), null, k => k, 1), maxOutros: 8, nomeDemais: 'Demais negócios' });
+    });
+    const totAbs = r.negs.reduce((a, x) => a + Math.abs(x.ll), 0);
+    const pacote = {
+        tipoAba: 'rateio', aba: abaDef.titulo,
+        foco: 'Divisão do lucro líquido entre os sócios: quanto cada sócio recebeu, quais negócios explicam a variação de cada um, o efeito do rateio de contas entre negócios e os prejuízos absorvidos',
+        filtros_aplicados: filtrosTxt,
+        regra_de_lancamentos: 'Todas as contas, exceto ADIANTAMENTO (mesma regra dos cards principais)',
+        periodo_analisado: periodoTexto(meses) + ' (' + meses.length + (meses.length === 1 ? ' mês com dados)' : ' meses com dados)'),
+        periodo_ano_anterior: ry ? periodoTexto(comp.yoy) : 'indisponível (sem dados)',
+        periodo_imediatamente_anterior: ra ? periodoTexto(comp.anterior) : 'indisponível (sem dados)',
+        indicadores: indicadores,
+        observacao_comparacoes: comp.yoy.join() === comp.anterior.join() ? 'Neste recorte o período imediatamente anterior coincide com o mesmo período do ano anterior (12 meses seguidos); as duas comparações são a mesma.' : 'As duas comparações usam períodos diferentes.',
+        fatores_vs_ano_anterior: fatores(ry), fatores_vs_periodo_anterior: fatores(ra),
+        composicao_atual: {
+            lucro_liquido_por_negocio: r.negs.slice(0, 12).map(x => ({ item: x.nome, valor: R(x.ll), participacao: totAbs ? P(Math.abs(x.ll) / totAbs) : 'indisponível' })),
+            lucro_por_socio: socios.map(s => ({ item: nomeS(s), valor: R(r.porSocio[s]), participacao: r.total.ll > 0 ? P(r.porSocio[s] / r.total.ll) : 'indisponível' }))
+        },
+        evolucao_mensal: r.mensal.map(m => { const o = { mes: rotuloMes(db.meses[m.m]), lucro_a_dividir: R(m.ll) }; socios.forEach(s => { o[nomeS(s)] = R(m.v[s]); }); return o; }),
+        cabMensal: ['Mês', 'Lucro a dividir'].concat(socios.map(nomeS)),
+        dados_rateio_socios: dados
+    };
+    pacote.pontes = pontesParaPacote(pontesRaw, F);
+    pacote.destaques = destaquesAnalise(db, ef, meses, ry ? comp.yoy : [], F);
+    const graf = {
+        metricas: linhasInd.map(x => ({ nome: x.nome, atual: x.a, yoy: x.y, ant: x.p })),
+        fatores: [['vs mesmo período do ano anterior', ry], ['vs período anterior', ra]].filter(p => p[1]).map(([rot, b]) => ({
+            titulo: 'Maiores variações de lucro líquido por negócio — ' + rot, itens: variacoesItens(mapNeg(r), mapNeg(b), 'v', n => n, 8) }))
+    };
+    return { pacote: pacote, permitidos: perm, fatos: { meses: meses, aba: 'rat' }, graf: graf, pontes: pontesRaw };
+}
+
+// ---------- Leitura da resposta da IA ----------
+function normalizarAnalise(o) {
+    const resumo = Array.isArray(o.historia) ? o.historia : Array.isArray(o.resumo) ? o.resumo : null;
+    let blocos = null;
+    if (o[BLOCOS_ANALISE[0].k] || o[BLOCOS_ANALISE[1].k]) {
+        blocos = BLOCOS_ANALISE.map(b => {
+            const x = o[b.k] || {};
+            return Object.assign({}, b, { secoes: Array.isArray(x.secoes) ? x.secoes : [], recomendacoes: Array.isArray(x.recomendacoes) ? x.recomendacoes : [] });
+        });
+    } else if (Array.isArray(o.blocos)) blocos = o.blocos;
+    else if (Array.isArray(o.secoes)) blocos = [{ k: 'geral', titulo: 'Análise', sub: '', rec: 'Recomendações', cor: '#0a3a68', secoes: o.secoes, recomendacoes: Array.isArray(o.recomendacoes) ? o.recomendacoes : [] }];
+    if (!resumo || !blocos || !blocos.some(b => (b.secoes || []).length)) throw new Error('A IA não devolveu a análise no formato esperado.');
+    blocos.forEach(b => { b.secoes = (b.secoes || []).filter(s => s && (s.paragrafos || []).length); b.recomendacoes = (b.recomendacoes || []).filter(r => r && r.acao); });
+    return { titulo: o.titulo, resumo: resumo, blocos: blocos };
+}
+
+// ---------- Texto automático (contingência) no formato novo ----------
+function frasePonte(p) {
+    return p.titulo + ' (' + p.comparacao + '): de ' + p.ponto_de_partida.valor + ' para ' + p.ponto_de_chegada.valor + ', variação de ' + p.variacao_total +
+        '. Efeitos: ' + p.passos_em_ordem.map(s => s.item + ' ' + s.efeito).join('; ') + '.';
+}
+function analiseAutomaticaRateio(pc) {
+    const ind = pc.indicadores, d = pc.dados_rateio_socios, secoes = [], rec = [];
+    const resumo = ['No período ' + pc.periodo_analisado + ', o lucro líquido a dividir foi de ' + ind[0].atual + ' (variação de ' + ind[0].variacao_ano_anterior +
+        ' em relação ao mesmo período do ano anterior e de ' + ind[0].variacao_periodo_anterior + ' em relação ao período anterior).',
+        'Por sócio: ' + ind.slice(1).map(x => x.indicador.replace(/^Lucro de /, '') + ' ' + x.atual).join('; ') + '.'];
+    secoes.push({ titulo: 'Variação de cada sócio', paragrafos: d.por_socio.map(s => s.socio + ': ' + s.lucro_no_periodo + ' no período; ' + s.lucro_ano_anterior + ' no mesmo período do ano anterior (variação ' +
+        s.variacao_vs_ano_anterior + ')' + (Array.isArray(s.negocios_que_mais_explicam_a_variacao_vs_ano_anterior) && s.negocios_que_mais_explicam_a_variacao_vs_ano_anterior.length
+            ? '. Negócios que mais explicam: ' + s.negocios_que_mais_explicam_a_variacao_vs_ano_anterior.slice(0, 3).map(x => x.negocio + ' ' + x.efeito_no_lucro_do_socio).join('; ') : '') + '.') });
+    secoes.push({ titulo: 'Divisão por negócio', paragrafos: d.divisao_por_negocio.slice(0, 10).map(x => x.negocio + ': lucro líquido ' + x.lucro_liquido + '; ' + x.por_socio.map(s => s.socio + ' ' + s.valor).join(', ') + '.') });
+    if (Array.isArray(d.negocios_com_prejuizo)) {
+        secoes.push({ titulo: 'Negócios com prejuízo', paragrafos: d.negocios_com_prejuizo.map(x => x.negocio + ': prejuízo de ' + x.prejuizo + ' (' + x.absorvido_por_socio.map(s => s.socio + ' ' + s.valor).join(', ') + ').')
+            .concat(['Prejuízo absorvido por sócio: ' + d.prejuizo_absorvido_por_socio.map(s => s.socio + ' ' + s.valor).join('; ') + '.']) });
+        d.negocios_com_prejuizo.slice(0, 2).forEach(x => rec.push({ acao: 'Acompanhar o resultado de ' + x.negocio, base: 'Prejuízo de ' + x.prejuizo + ' no período.' }));
+    }
+    const er = d.efeito_do_rateio_de_contas;
+    secoes.push({ titulo: 'Efeito do rateio de contas', paragrafos: typeof er === 'string' ? [er]
+        : [er.observacao].concat(er.por_socio.map(s => s.socio + ': ' + s.lucro_sem_rateio + ' sem o rateio e ' + s.lucro_com_rateio + ' com o rateio (efeito de ' + s.efeito + ').'),
+            er.por_negocio.length ? ['Negócios que mais mudaram com o rateio: ' + er.por_negocio.slice(0, 5).map(x => x.negocio + ' ' + x.efeito).join('; ') + '.'] : []) });
+    return { titulo: 'Análise — ' + pc.aba, resumo: resumo, secoes: secoes, recomendacoes: rec };
+}
+function montarAutomaticaV2(v, pc) {
+    const resumo = v.resumo.slice();
+    (pc.pontes || []).forEach(p => resumo.push(frasePonte(p)));
+    const d = pc.destaques || {}, est = [], recE = [], opExtra = [];
+    if (Array.isArray(d.resultado_por_negocio) && d.resultado_por_negocio.length) {
+        est.push({ titulo: 'Resultado por negócio', paragrafos: d.resultado_por_negocio.slice(0, 8).map(n => n.negocio + ': faturamento ' + n.faturamento + ', lucro líquido ' + n.lucro_liquido +
+            ', margem líquida ' + n.margem_liquida + (n.variacao_do_lucro_vs_ano_anterior !== 'indisponível' ? ', variação do lucro em relação ao ano anterior de ' + n.variacao_do_lucro_vs_ano_anterior : '') + '.') });
+        const comFat = d.resultado_por_negocio.filter(n => /%$/.test(n.margem_liquida));
+        if (comFat.length > 1) {
+            const pior = comFat.slice().sort((a, b) => parseFloat(a.margem_liquida.replace(/\./g, '').replace(',', '.')) - parseFloat(b.margem_liquida.replace(/\./g, '').replace(',', '.')))[0];
+            recE.push({ acao: 'Avaliar a margem de ' + pior.negocio, base: 'Menor margem líquida entre os negócios: ' + pior.margem_liquida + ' (lucro líquido de ' + pior.lucro_liquido + ').' });
+        }
+    }
+    if (typeof d.concentracao_de_clientes === 'object') {
+        const c = d.concentracao_de_clientes;
+        est.push({ titulo: 'Concentração de clientes', paragrafos: ['O maior cliente (' + c.maior_cliente + ') respondeu por ' + c.participacao_do_maior_cliente + ' do faturamento (' + c.faturamento_do_maior_cliente +
+            '). Os três maiores (' + c.tres_maiores_clientes + ') somam ' + c.participacao_dos_tres_maiores + ' e os cinco maiores, ' + c.participacao_dos_cinco_maiores + '.'] });
+    }
+    const q = d.qualidade_do_crescimento_vs_ano_anterior;
+    if (q) est.push({ titulo: 'Qualidade do resultado', paragrafos: ['Unidades atendidas: ' + q.unidades_atendidas + ' (ano anterior: ' + q.unidades_atendidas_ano_anterior + '). Faturamento por unidade: ' +
+        q.faturamento_por_unidade + ' contra ' + q.faturamento_por_unidade_ano_anterior + ' (' + q.variacao_do_faturamento_por_unidade + '). Custo total por unidade: ' + q.custo_total_por_unidade +
+        ' contra ' + q.custo_total_por_unidade_ano_anterior + ' (' + q.variacao_do_custo_por_unidade + '). Margem líquida: ' + q.margem_liquida + ' contra ' + q.margem_liquida_ano_anterior + ' (' + q.variacao_da_margem + ').'] });
+    const op = d.operacoes_no_prejuizo;
+    if (op) opExtra.push({ titulo: 'Operações no prejuízo', paragrafos: [op.operacoes_com_margem_direta_negativa + ' de ' + op.operacoes_no_periodo + ' operações tiveram margem direta negativa, somando ' +
+        op.margem_direta_somada_dessas_operacoes + '.' + (op.principais_clientes.length ? ' Principais clientes: ' + op.principais_clientes.map(x => x.cliente + ' (' + x.operacoes + ' operações, ' + x.margem_direta + ')').join('; ') + '.' : '')] });
+    const m = d.meses_pelo_resultado_liquido;
+    if (m) opExtra.push({ titulo: 'Melhor e pior mês', paragrafos: ['Melhor mês: ' + m.melhor_mes.mes + ' (lucro líquido de ' + m.melhor_mes.lucro_liquido + ', margem de ' + m.melhor_mes.margem_liquida +
+        '). Pior mês: ' + m.pior_mes.mes + ' (lucro líquido de ' + m.pior_mes.lucro_liquido + ', margem de ' + m.pior_mes.margem_liquida + '). Meses com prejuízo: ' + m.meses_com_prejuizo + '.'] });
+    // sem linhas de indicadores zerados nos três períodos
+    const zero = /^[^:]+: R\$\s0,00 no período; R\$\s0,00 no mesmo período do ano anterior \(variação R\$\s0,00\); R\$\s0,00 no período anterior/;
+    v.secoes.forEach(sc => { sc.paragrafos = (sc.paragrafos || []).filter(t => !zero.test(t)); });
+    v.secoes = v.secoes.filter(sc => sc.paragrafos.length);
+    return { titulo: v.titulo, resumo: resumo, blocos: [
+        Object.assign({}, BLOCOS_ANALISE[0], { secoes: v.secoes.concat(opExtra), recomendacoes: v.recomendacoes || [] }),
+        Object.assign({}, BLOCOS_ANALISE[1], { secoes: est.length ? est : [{ titulo: 'Leitura do período', paragrafos: ['Os dados do período não trazem informação suficiente para esta leitura.'] }], recomendacoes: recE })
+    ] };
+}
+
+// ---------- Gráfico da ponte ----------
+function quebraRotulo(t, n) {
+    const pal = String(t).split(' '), out = []; let l = '';
+    pal.forEach(p => { if ((l + ' ' + p).trim().length > (n || 16) && l) { out.push(l); l = p; } else l = (l + ' ' + p).trim(); });
+    if (l) out.push(l);
+    return out;
+}
+function configPonte(p) {
+    const labels = [p.inicio.nome].concat(p.passos.map(s => s.nome), [p.fim.nome]).map(t => quebraRotulo(t, 15));
+    let acc = p.inicio.v;
+    const data = [[0, p.inicio.v]], cores = ['#001528'], valores = [p.inicio.v];
+    p.passos.forEach(s => {
+        data.push([acc, acc + s.v]); acc += s.v; valores.push(s.v);
+        cores.push((p.sentido === 'custo' ? s.v < 0 : s.v > 0) ? '#5DC500' : '#E8872B');
+    });
+    data.push([0, p.fim.v]); cores.push('#001528'); valores.push(p.fim.v);
+    const rotulos = {
+        id: 'rotPonte',
+        afterDatasetsDraw(ch) {
+            const ctx = ch.ctx, meta = ch.getDatasetMeta(0);
+            ctx.save(); ctx.font = 'bold 15px Segoe UI, Arial'; ctx.fillStyle = '#1f2b38'; ctx.textAlign = 'center';
+            meta.data.forEach((b, k) => {
+                const v = valores[k], t = (k > 0 && k < valores.length - 1 && v > 0 ? '+' : '') + brlCurto(v);
+                const topo = Math.min(b.y, b.base);
+                ctx.fillText(t, b.x, topo - 6);
+            });
+            ctx.restore();
+        }
+    };
+    const min = Math.min(0, ...data.map(d => Math.min(d[0], d[1]))), max = Math.max(0, ...data.map(d => Math.max(d[0], d[1])));
+    return { type: 'bar', plugins: [rotulos],
+        data: { labels: labels, datasets: [{ data: data, backgroundColor: cores, borderRadius: 3, barPercentage: 0.82, categoryPercentage: 0.9 }] },
+        options: { plugins: { legend: { display: false }, tooltip: { enabled: false } }, layout: { padding: { top: 26 } },
+                   scales: { y: { suggestedMin: min, suggestedMax: max + (max - min) * 0.08, ticks: { callback: v => brlCurto(v) }, grid: { color: '#eef1f5' } },
+                             x: { grid: { display: false }, ticks: { font: { size: 14 }, maxRotation: 0, autoSkip: false } } } } };
+}
+function imagensPontes(a) {
+    if (!a.imgPontes) a.imgPontes = (a.pontes || []).map(p => ({ titulo: p.titulo + ' — ' + p.comparacao, img: imagemGrafico(configPonte(p), 1500, 640) }));
+    return a.imgPontes;
+}
+function tabelasPontes(pc) {
+    return (pc.pontes || []).map(p => ({ titulo: p.titulo + ' — ' + p.comparacao, cab: ['Item', 'Valor'],
+        linhas: [[p.ponto_de_partida.item, p.ponto_de_partida.valor]].concat(p.passos_em_ordem.map(s => [s.item, s.efeito]), [[p.ponto_de_chegada.item, p.ponto_de_chegada.valor]]) }));
+}
+function tabelasRateio(pc) {
+    const d = pc.dados_rateio_socios, out = [];
+    if (!d) return out;
+    out.push({ titulo: 'Lucro de cada sócio', cab: ['Sócio', 'Período', 'Ano anterior', 'Variação', 'Período anterior', 'Variação'],
+               linhas: d.por_socio.map(s => [s.socio, s.lucro_no_periodo, s.lucro_ano_anterior, s.variacao_vs_ano_anterior, s.lucro_periodo_anterior, s.variacao_vs_periodo_anterior]) });
+    if (typeof d.efeito_do_rateio_de_contas === 'object') {
+        const er = d.efeito_do_rateio_de_contas;
+        out.push({ titulo: 'Efeito do rateio de contas por sócio', cab: ['Sócio', 'Sem rateio', 'Com rateio', 'Efeito'], linhas: er.por_socio.map(s => [s.socio, s.lucro_sem_rateio, s.lucro_com_rateio, s.efeito]) });
+        if (er.por_negocio.length) out.push({ titulo: 'Efeito do rateio de contas por negócio', cab: ['Negócio', 'Sem rateio', 'Com rateio', 'Efeito'], linhas: er.por_negocio.map(x => [x.negocio, x.lucro_sem_rateio, x.lucro_com_rateio, x.efeito]) });
+    }
+    if (Array.isArray(d.negocios_com_prejuizo)) out.push({ titulo: 'Prejuízo absorvido por sócio', cab: ['Sócio', 'Valor'], linhas: d.prejuizo_absorvido_por_socio.map(s => [s.socio, s.valor]) });
+    return out;
+}
+
 // ---------- Painel da analise ----------
 let analiseAtual = null;
 function contextoAnaliseAtual() {
@@ -3231,7 +3730,11 @@ async function abrirAnalise() {
     const corpo = document.getElementById('analise-corpo');
     const abaNova = ABAS.find(a => a.id === estado.aba);
     let abaDef, fatos, pacoteNova = null;
-    if (abaNova.nova) {   // r147
+    if (abaNova.id === 'rat') {   // r240: aba Rateio
+        abaDef = abaNova;
+        pacoteNova = montarPacoteRateio(abaDef, textoFiltrosAtuais());
+        fatos = pacoteNova ? pacoteNova.fatos : null;
+    } else if (abaNova.nova) {   // r147
         abaDef = abaNova;
         pacoteNova = montarPacoteNova(abaDef, textoFiltrosAtuais());
         fatos = pacoteNova ? pacoteNova.fatos : null;
@@ -3247,14 +3750,14 @@ async function abrirAnalise() {
     const filtrosTxt = textoFiltrosAtuais();
     const { pacote, permitidos } = pacoteNova ? pacoteNova : montarPacoteIA(fatos, abaDef, filtrosTxt);
     corpo.innerHTML = '<div class="estado-msg"><div class="spinner-border" style="color:var(--fc-primaria)"></div><div class="mt-2 fw-bold" style="color:var(--fc-primaria)">Gerando a análise…</div>' +
-        '<div class="small text-muted">Os números já foram calculados pelo B.I.; a IA está escrevendo o texto. Pode levar até 1 minuto.</div></div>';
+        '<div class="small text-muted">Os números já foram calculados pelo B.I.; a IA está escrevendo o texto. Pode levar até 3 minutos.</div></div>';
     let analise = null, origem = 'ia', aviso = '';
     try {
-        let res = await chamar({ action: 'biGerarAnalise', cpf: cpfLogado, pacote: pacote }, 180000);
+        let res = await chamar({ action: 'biGerarAnalise', cpf: cpfLogado, pacote: pacote }, 330000);
         analise = lerJSONIA(res.texto);
         let ruins = valoresInvalidos(analise, permitidos);
         if (ruins.length) {
-            res = await chamar({ action: 'biGerarAnalise', cpf: cpfLogado, pacote: pacote, correcao: ruins.join(', ') }, 180000);
+            res = await chamar({ action: 'biGerarAnalise', cpf: cpfLogado, pacote: pacote, correcao: ruins.join(', ') }, 330000);
             analise = lerJSONIA(res.texto);
             ruins = valoresInvalidos(analise, permitidos);
             if (ruins.length) { origem = 'automatica'; aviso = 'A IA usou valores que não estão nos dados (' + ruins.slice(0, 5).join(', ') + '). Para não arriscar, esta é a análise automática montada só com os números do B.I.'; }
@@ -3264,7 +3767,8 @@ async function abrirAnalise() {
         origem = 'automatica'; aviso = 'A IA não respondeu (' + e.message + '). Esta é a análise automática montada só com os números do B.I.';
     }
     if (origem === 'automatica') analise = analiseAutomatica(pacote);
-    analiseAtual = { analise: analise, pacote: pacote, fatos: fatos, abaDef: abaDef, filtros: filtrosTxt, origem: origem, aviso: aviso, geradoEm: new Date(), graf: pacoteNova ? pacoteNova.graf : null };
+    analiseAtual = { analise: analise, pacote: pacote, fatos: fatos, abaDef: abaDef, filtros: filtrosTxt, origem: origem, aviso: aviso, geradoEm: new Date(), graf: pacoteNova ? pacoteNova.graf : null,
+                     pontes: pacoteNova ? (pacoteNova.pontes || []) : (fatos.pontes || []) };   // r240
     desenharAnalise();
     document.querySelectorAll('.btn-exp-analise').forEach(b => { b.disabled = false; });
 }
@@ -3286,9 +3790,12 @@ function desenharAnalise() {
         '<br><b>Filtros:</b> ' + esc(a.filtros) + '</div>' +
         '<h4 class="tit-analise">' + esc(an.titulo || 'Análise') + '</h4>' +
         '<div class="tabela-rolagem mb-3">' + tabelaIndicadoresHTML(pc) + '</div>' +
-        '<h5>Resumo</h5>' + an.resumo.map(p => '<p>' + esc(p) + '</p>').join('') +
-        an.secoes.map(s => '<h5>' + esc(s.titulo) + '</h5>' + (s.paragrafos || []).map(p => '<p>' + esc(p) + '</p>').join('')).join('') +
-        (an.recomendacoes.length ? '<h5>Recomendações</h5><ol class="rec-analise">' + an.recomendacoes.map(r => '<li><b>' + esc(r.acao) + '</b><br><span>Base: ' + esc(r.base) + '</span></li>').join('') + '</ol>' : '');
+        '<h5>A história do período</h5><div class="historia-analise">' + an.resumo.map(p => '<p>' + esc(p) + '</p>').join('') + '</div>' +
+        imagensPontes(a).map(g => '<h5>' + esc(g.titulo) + '</h5><img class="img-ponte" alt="' + esc(g.titulo) + '" src="' + g.img.url + '">').join('') +
+        an.blocos.map(b => '<div class="bloco-analise" style="--bloco-cor:' + (b.cor || '#0a3a68') + '"><div class="bloco-cab"><span>' + esc(b.titulo) + '</span>' + (b.sub ? '<small>' + esc(b.sub) + '</small>' : '') + '</div><div class="bloco-corpo">' +
+            b.secoes.map(s => '<h6>' + esc(s.titulo) + '</h6>' + (s.paragrafos || []).map(p => '<p>' + esc(p) + '</p>').join('')).join('') +
+            (b.recomendacoes.length ? '<h6>' + esc(b.rec || 'Recomendações') + '</h6><ol class="rec-analise">' + b.recomendacoes.map(r => '<li><b>' + esc(r.acao) + '</b><br><span>Base: ' + esc(r.base) + '</span></li>').join('') + '</ol>' : '') +
+            '</div></div>').join('');
 }
 
 // ---------- Graficos para exportacao (alta resolucao, sem animacao) ----------
@@ -3373,6 +3880,8 @@ function tabelasAnalise(a) {
     const pc = a.pacote, out = [];
     out.push({ titulo: 'Indicadores', cab: ['Indicador', 'Período', 'Ano anterior', 'Variação', 'Período anterior', 'Variação'],
                linhas: pc.indicadores.map(x => [x.indicador, x.atual, x.ano_anterior, x.variacao_ano_anterior, x.periodo_anterior, x.variacao_periodo_anterior]) });
+    tabelasPontes(pc).forEach(t => out.push(t));   // r240
+    tabelasRateio(pc).forEach(t => out.push(t));   // r240
     const fxTab = (fx, rotulo) => {
         if (typeof fx !== 'object') return;
         Object.keys(fx).filter(k => k !== 'decomposicao_volume_valor').slice(0, 4).forEach(k => {
@@ -3467,21 +3976,30 @@ async function exportarPDFTexto() {
             y = doc.lastAutoTable.finalY + 7;
         };
         tabela(tabs[0]);
-        titulo('Resumo'); an.resumo.forEach(p => paragrafo(p));
+        titulo('A história do período'); an.resumo.forEach(p => paragrafo(p));   // r240
         const imgs = graficosAnalise(a);
         const grafico = g => { const h = LW * g.img.h / g.img.w; novaPaginaSe(h + 10);
             doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.setTextColor(0, 21, 40); doc.text(g.titulo, M, y); y += 3;
             doc.addImage(g.img.url, 'PNG', M, y, LW, h); y += h + 7; };
-        if (imgs[0]) grafico(imgs[0]);
-        an.secoes.forEach(s => { titulo(s.titulo); (s.paragrafos || []).forEach(p => paragrafo(p)); });
-        imgs.slice(1).forEach(grafico);
-        if (an.recomendacoes.length) {
-            titulo('Recomendações');
-            an.recomendacoes.forEach((r, i) => { doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(31, 43, 56);
-                doc.splitTextToSize((i + 1) + '. ' + r.acao, LW).forEach(l => { novaPaginaSe(5.2); doc.text(l, M, y); y += 5; });
-                doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(107, 123, 141);
-                doc.splitTextToSize('Base: ' + r.base, LW - 5).forEach(l => { novaPaginaSe(4.8); doc.text(l, M + 5, y); y += 4.6; }); y += 2.5; });
-        }
+        imagensPontes(a).forEach(grafico);
+        const corRGB = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+        an.blocos.forEach(b => {
+            novaPaginaSe(30); y += 2;
+            doc.setFillColor.apply(doc, corRGB(b.cor || '#0a3a68')); doc.rect(M, y - 5.5, LW, 9, 'F');
+            doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(255, 255, 255); doc.text(b.titulo, M + 3, y + 0.6);
+            if (b.sub) { doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.text(b.sub, W - M - 3, y + 0.6, { align: 'right' }); }
+            y += 9;
+            b.secoes.forEach(s => { titulo(s.titulo, 11.5); (s.paragrafos || []).forEach(p => paragrafo(p)); });
+            if (b.recomendacoes.length) {
+                titulo(b.rec || 'Recomendações', 11.5);
+                b.recomendacoes.forEach((r, i) => { doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(31, 43, 56);
+                    doc.splitTextToSize((i + 1) + '. ' + r.acao, LW).forEach(l => { novaPaginaSe(5.2); doc.text(l, M, y); y += 5; });
+                    doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(107, 123, 141);
+                    doc.splitTextToSize('Base: ' + r.base, LW - 5).forEach(l => { novaPaginaSe(4.8); doc.text(l, M + 5, y); y += 4.6; }); y += 2.5; });
+            }
+            y += 3;
+        });
+        if (imgs.length) { titulo('Gráficos de apoio'); imgs.forEach(grafico); }
         titulo('Tabelas de apoio');
         tabs.slice(1).forEach(tabela);
         const telas = imagensGraficosTela();
@@ -3514,18 +4032,18 @@ function roteiroApresentacao(a) {
         });
         fechar();
     };
-    blocosTexto('Resumo', an.resumo);
+    blocosTexto('A história do período', an.resumo);   // r240
+    imagensPontes(a).forEach(g => slides.push({ titulo: g.titulo, imagem: g.img }));
+    an.blocos.forEach(b => {
+        b.secoes.forEach(s => blocosTexto(b.titulo + ' — ' + s.titulo, s.paragrafos || []));
+        for (let i = 0; i < b.recomendacoes.length; i += 4) slides.push({ titulo: b.titulo + ' — ' + (b.rec || 'Recomendações') + (i ? ' (continuação)' : ''), recomendacoes: b.recomendacoes.slice(i, i + 4), inicio: i });
+    });
     const imgs = graficosAnalise(a);
-    if (imgs[0]) slides.push({ titulo: imgs[0].titulo, imagem: imgs[0].img });
-    an.secoes.forEach(s => blocosTexto(s.titulo, s.paragrafos || []));
-    imgs.slice(1).forEach(g => slides.push({ titulo: g.titulo, imagem: g.img }));
+    imgs.forEach(g => slides.push({ titulo: g.titulo, imagem: g.img }));
     tabs.slice(1).forEach(t => {
         for (let i = 0; i < t.linhas.length; i += 11) slides.push({ titulo: t.titulo + (i ? ' (continuação)' : ''), tabela: { cab: t.cab, linhas: t.linhas.slice(i, i + 11) } });
     });
     imagensGraficosTela().forEach(g => slides.push({ titulo: g.titulo + ' (tela)', imagem: g }));
-    if (an.recomendacoes.length) {
-        for (let i = 0; i < an.recomendacoes.length; i += 4) slides.push({ titulo: 'Recomendações' + (i ? ' (continuação)' : ''), recomendacoes: an.recomendacoes.slice(i, i + 4), inicio: i });
-    }
     return slides;
 }
 function caixaImagem(img, x, y, w, h) {
@@ -4060,7 +4578,12 @@ function montarPacoteNova(abaDef, filtrosTxt) {
             return { titulo: 'Maiores variações de ' + nomeLegivel(k) + ' — ' + rot, itens: variacoesItens(paraMapa(atual.listas[k]), paraMapa(base.listas[k]), 'v', n => n, 8) };
         })
     };
-    return { pacote: pacote, permitidos: perm, fatos: { meses: meses, aba: abaDef.id }, graf: graf };
+    // r240: ponte do resultado e destaques
+    const F240 = fmtAnalise(perm);
+    const pontesRaw = pontesNova(abaDef.id, db, ef, L, comp, iY, iA);
+    pacote.pontes = pontesParaPacote(pontesRaw, F240);
+    pacote.destaques = destaquesAnalise(db, ef, meses, yoy ? comp.yoy : [], F240);
+    return { pacote: pacote, permitidos: perm, fatos: { meses: meses, aba: abaDef.id }, graf: graf, pontes: pontesRaw };
 }
 function graficosGenericos(a) {
     const g = a.graf, out = [];
@@ -4808,7 +5331,7 @@ function desenharAbaRateio() {
     const r = calcularRateioSocios(db, L, cfg);
     estado.ratAtual = r;
     const alvo = document.getElementById('conteudo-aba');
-    alvo.innerHTML = '<div class="cards-aba" id="cards-aba"></div>' +
+    alvo.innerHTML = BARRA_ANALISE + '<div class="cards-aba" id="cards-aba"></div>' +   // r240: botão Gerar análise
         '<div class="grade-2">' +
           '<section class="bi-painel"><h3>Lucro de cada sócio por negócio</h3><div class="explica">Lucro líquido de cada negócio (o mesmo da DRE Gerencial, já com o rateio de contas) × participação do sócio. Prejuízo também é dividido.</div><div class="grafico-caixa" id="cx-rat-neg"></div></section>' +
           '<section class="bi-painel"><h3>Lucro de cada sócio mês a mês</h3><div class="explica">Soma dos negócios de cada sócio em cada mês do período filtrado.</div><div class="grafico-caixa" id="cx-rat-mes"></div></section>' +

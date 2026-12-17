@@ -1066,7 +1066,7 @@ function diagnosticoDesempenho(cpf) {
   return { success: true, msAbrirPlanilha: msAbrir, abas: abas };
 }
 
-const VERSAO_SCRIPT = '2026-12-17-r239';
+const VERSAO_SCRIPT = '2026-12-17-r240';
 function getVersaoScript() { return { versao: VERSAO_SCRIPT }; }
 
 // Permite verificar a versao publicada ABRINDO A URL DIRETO NO NAVEGADOR,
@@ -8925,13 +8925,13 @@ function biValidarCodigo(cpf, codigo) {
 // dos dados, pede de novo (com "correcao") e, persistindo, usa texto automatico.
 // Nada e salvo no Drive.
 // =============================================================================
-function biChamarIA_(prompt, sistema, maxTokens) {
+function biChamarIA_(prompt, sistema, maxTokens, modelo) {
   var apiKey = PropertiesService.getScriptProperties().getProperty('CLAUDE_API_KEY');
   if (!apiKey) throw new Error('Chave da API Claude não configurada (CLAUDE_API_KEY).');
   var resp = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
     method: 'post', contentType: 'application/json',
     headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
-    payload: JSON.stringify({ model: 'claude-haiku-4-5-20251001', max_tokens: maxTokens || 8000, system: sistema,
+    payload: JSON.stringify({ model: modelo || 'claude-haiku-4-5-20251001', max_tokens: maxTokens || 8000, system: sistema,
                               messages: [{ role: 'user', content: prompt }] }),
     muteHttpExceptions: true
   });
@@ -8943,26 +8943,35 @@ function biChamarIA_(prompt, sistema, maxTokens) {
 function biGerarAnalise(cpf, pacote, correcao) {
   if (getPerfilPorCPF(cpf) !== 'DIRETOR') return { error: 'Acesso restrito à Diretoria.' };
   if (!pacote || typeof pacote !== 'object') return { error: 'Dados da análise ausentes.' };
+  // r240: análise que conta a história do resultado, em duas leituras (Desempenho Operacional e Leitura Estratégica)
   var sistema = [
     'Você é um analista econômico-financeiro sênior da Formula Code (serviços de inventário em redes de varejo).',
-    'Escreva uma análise econômico-financeira detalhada, coerente e objetiva, em português do Brasil, com base EXCLUSIVAMENTE no JSON recebido.',
+    'Escreva, em português do Brasil, uma análise que CONTE A HISTÓRIA do resultado: o que aconteceu, o que provocou e o que isso significa para a empresa, com base EXCLUSIVAMENTE no JSON recebido.',
     'REGRAS OBRIGATÓRIAS:',
-    '1. Use somente valores que estão no JSON, copiados EXATAMENTE como aparecem (ex.: "R$ 1.234,56", "12,3%"). Não calcule, não some, não arredonde, não converta (nunca escreva "1,2 milhão" ou "R$ 1,2 mi").',
-    '2. Não invente causas nem fatos externos (mercado, sazonalidade, clima, concorrência, inflação, contratos, pessoas). Quando os dados mostram um efeito mas não o motivo, diga claramente que os dados não mostram o motivo.',
-    '3. Concentre a análise nos MAIORES fatores de variação (os de maior valor absoluto), explicando quanto cada um contribuiu, comparando com o mesmo período do ano anterior e com o período imediatamente anterior. Use a decomposição volume (unidades atendidas) x valor por unidade quando existir.',
-    '4. Se existir "comparacao_negocios", compare os negócios entre si (tamanho, margem ou custo sobre faturamento, e variações).',
-    '5. Recomendações: apenas as que decorrem diretamente de um dado apresentado. Cada recomendação deve citar, no campo "base", o dado exato que a justifica. Nada genérico, nada que dependa de informação ausente.',
-    '6. Se uma comparação estiver indisponível no JSON, diga isso e não a estime.',
-    '7. Tom técnico, frases claras, sem emojis, sem markdown, sem listas com hífen dentro dos parágrafos.',
+    '1. Use somente valores que estão no JSON, copiados EXATAMENTE como aparecem (ex.: "R$ 1.234,56", "12,3%", "-2,1 p.p."). Não calcule, não some, não subtraia, não arredonde, não converta (nunca escreva "1,2 milhão" ou "R$ 1,2 mi"). Se um número não está no JSON, não o escreva.',
+    '2. Não invente causas nem fatos externos (mercado, sazonalidade, clima, concorrência, inflação, contratos, reajustes, pessoas, decisões). Quando os dados mostram um efeito mas não o motivo, diga que os dados não mostram o motivo.',
+    '3. A espinha dorsal da história são as "pontes": parta do ponto de partida, mostre os passos de MAIOR efeito (maior valor absoluto) que levam ao ponto de chegada, em ordem de importância, citando o valor de cada passo. Faça isso para cada comparação existente (mesmo período do ano anterior e período imediatamente anterior). Diga quais passos ajudaram e quais pioraram o resultado.',
+    '4. Entre em detalhes: cite os itens específicos (contas, setores, detalhamentos, clientes, unidades, negócios, meses, sócios) com seus valores e variações, usando "fatores_vs_ano_anterior", "fatores_vs_periodo_anterior", "composicao_atual", "evolucao_mensal" e "destaques". Prefira poucos itens bem explicados a listas longas.',
+    '5. Organize em DOIS blocos com conteúdo próprio, sem repetir frases entre eles:',
+    '   "desempenho_operacional": o que mexeu nos números e onde agir. Contas, setores e detalhamentos que mais variaram; clientes, unidades e operações que pesaram (inclusive operações no prejuízo); comportamento mês a mês (melhor e pior mês); custo por unidade. De 3 a 4 seções.',
+    '   "leitura_estrategica": qualidade do resultado (crescimento por volume ou por valor por unidade, margem, custo por unidade), portfólio de negócios (quais geram e quais consomem lucro, e como mudaram), concentração de clientes e riscos que os números mostram, e o que isso pede da diretoria. De 3 a 4 seções.',
+    '6. Escreva de forma impessoal e profissional. NUNCA cite cargos ou papéis (gerente financeiro, CFO, diretor financeiro, controller, analista) nem use expressões como "na visão de" ou "do ponto de vista de".',
+    '7. Recomendações dentro de cada bloco, apenas as que decorrem diretamente de um dado apresentado, com o campo "base" citando o dado exato. No bloco operacional: verificações e controles (o que conferir, onde, em qual período). No bloco estratégico: decisões de preço, portfólio, concentração e estrutura de custo. Nada genérico. De 2 a 4 por bloco.',
+    '8. Se uma comparação estiver indisponível no JSON, diga isso e não a estime.',
+    '9. Se existir "dados_rateio_socios": conte quanto cada sócio recebeu, quais negócios explicam a variação de cada sócio, o efeito do rateio de contas entre negócios (sem e com rateio) e os prejuízos absorvidos por sócio.',
+    '10. Tom técnico, frases claras e encadeadas (causa e efeito), sem emojis, sem markdown, sem listas com hífen dentro dos parágrafos.',
+    '11. Tamanho: análise completa, entre 1.400 e 2.200 palavras no total. "historia" com 2 a 4 parágrafos que resumem o período do resultado até as causas.',
     'Responda SOMENTE com JSON válido neste formato:',
-    '{"titulo": "texto", "resumo": ["parágrafo", "..."], "secoes": [{"titulo": "texto", "paragrafos": ["parágrafo", "..."]}], "recomendacoes": [{"acao": "texto", "base": "dado que justifica"}]}',
-    'Use de 4 a 7 seções (por exemplo: resultado do período, comparação com o ano anterior, comparação com o período anterior, principais fatores, composição, comparação entre negócios quando houver).'
+    '{"titulo": "texto", "historia": ["parágrafo", "..."], "desempenho_operacional": {"secoes": [{"titulo": "texto", "paragrafos": ["parágrafo", "..."]}], "recomendacoes": [{"acao": "texto", "base": "dado que justifica"}]}, "leitura_estrategica": {"secoes": [{"titulo": "texto", "paragrafos": ["parágrafo", "..."]}], "recomendacoes": [{"acao": "texto", "base": "dado que justifica"}]}}'
   ].join('\n');
   var prompt = 'Dados da análise (JSON):\n' + JSON.stringify(pacote);
   if (correcao) prompt += '\n\nATENÇÃO: a resposta anterior usou valores que NÃO estão no JSON: ' + String(correcao).slice(0, 800) +
                           '. Reescreva usando apenas valores copiados exatamente do JSON.';
   try {
-    return { success: true, texto: biChamarIA_(prompt, sistema, 8000) };
+    var texto;
+    try { texto = biChamarIA_(prompt, sistema, 16000, 'claude-sonnet-4-5-20250929'); }   // r240: modelo mais forte para a análise
+    catch (e1) { texto = biChamarIA_(prompt, sistema, 16000); }                           // se falhar, usa o modelo padrão
+    return { success: true, texto: texto };
   } catch (e) {
     return { error: 'Não foi possível gerar a análise com a IA: ' + e.message };
   }
