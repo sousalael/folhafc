@@ -4337,28 +4337,25 @@ function periodosImpostos(db, ef, L) {
 }
 function desenharAbaImpostos() {
     const db = estado.db, ef = estado.cascata.efetivo, L = linhasTodasContas(db, ef, null);
-    const at = calcularImpostos(db, L), pr = periodosImpostos(db, ef, L);
-    estado.impAtual = { at: at, y: pr.y, a: pr.a, comp: pr.comp };
+    const at = calcularImpostos(db, L);   // r244: a aba não compara com períodos anteriores
+    estado.impAtual = { at: at };
     if (!estado.impVisao) estado.impVisao = 'neg';
     if (!estado.impAbertos) estado.impAbertos = new Set();
     const alvo = document.getElementById('conteudo-aba');
     alvo.innerHTML = esqueletoNova('Imposto por conta', 'Imposto e alíquota mês a mês',
         'Contas com valor na coluna Imposto. As 12 maiores.',
         'Barras: imposto do mês. Linha: alíquota efetiva (imposto ÷ faturamento do mês).') +
-        '<section class="bi-painel"><h3>Impostos por conta</h3><div class="explica">Clique na conta para abrir setores e detalhamentos. Alíquota efetiva = imposto ÷ base da conta (o faturamento lançado nela; se a conta não tem faturamento, o valor lançado). ' +
-        (pr.comp ? 'Comparações: ' + (pr.y ? periodoTexto(pr.comp.yoy) : 'ano anterior sem dados') + ' (ano anterior) e ' + (pr.a ? periodoTexto(pr.comp.anterior) : 'sem dados') + ' (período anterior).' : '') + '</div>' +
+        '<section class="bi-painel"><h3>Impostos por conta</h3><div class="explica">Clique na conta para abrir setores e detalhamentos. Alíquota efetiva = imposto ÷ base da conta (o faturamento lançado nela; se a conta não tem faturamento, o valor lançado).</div>' +   // r244: sem comparações
         '<div class="tabela-rolagem" id="tab-imp-conta"></div></section>' +
         '<section class="bi-painel"><div class="painel-cabeca"><h3>Impostos por negócio e cliente</h3><div class="btn-group grupo-nivel" role="tablist" id="imp-visao">' +
           '<button class="btn btn-outline-secondary" data-v="neg">Negócio</button><button class="btn btn-outline-secondary" data-v="cli">Cliente</button></div></div>' +
         '<div class="explica">Carga sobre o faturamento = imposto ÷ faturamento do negócio ou cliente.</div><div class="tabela-rolagem" id="tab-imp-dim"></div></section>' +
         '<section class="bi-painel"><h3>Mês a mês</h3><div class="tabela-rolagem" id="tab-imp-mes"></div></section>';
     const contasComImp = Array.from(at.conta.entries()).filter(e => Math.abs(e[1].imp) > 0.005);
-    const yImp = pr.y ? pr.y.t.imp : null;
     document.getElementById('cards-aba').innerHTML =
         cardAba('Impostos', brl(at.t.imp), at.t.aliq === null ? 'Sem faturamento no período' : 'Alíquota efetiva de ' + pct(at.t.aliq) + ' sobre o faturamento', '#c0392b') +
         cardAba('Faturamento', brl(at.t.fat), 'Base da alíquota efetiva', '#0a3a68') +
-        cardAba('Alíquota efetiva', pct(at.t.aliq), pr.y && pr.y.t.aliq !== null && at.t.aliq !== null ? 'Ano anterior: ' + pct(pr.y.t.aliq) + ' (' + ((at.t.aliq - pr.y.t.aliq) >= 0 ? '+' : '') + ((at.t.aliq - pr.y.t.aliq) * 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' p.p.)' : 'Imposto ÷ faturamento', '#E8872B') +
-        cardAba('Variação vs ano anterior', yImp === null ? '—' : ((at.t.imp - yImp) >= 0 ? '+' : '') + brl(at.t.imp - yImp), yImp === null ? 'Sem dados no mesmo período do ano anterior' : 'Impostos de ' + brl(yImp) + ' em ' + periodoTexto(pr.comp.yoy), '#5DC500') +
+        cardAba('Alíquota efetiva', pct(at.t.aliq), 'Imposto ÷ faturamento', '#E8872B') +   // r244: sem comparação com períodos anteriores
         cardAba('Contas com imposto', fmtNum.format(contasComImp.length), 'Contas com valor na coluna Imposto', '#7f8c8d');
     if (!L.length || Math.abs(at.t.imp) < 0.005) {
         document.getElementById('cx-nova-esq').innerHTML = document.getElementById('cx-nova-dir').innerHTML = '<div class="aviso-vazio">Nenhum imposto nos filtros escolhidos.</div>';
@@ -4393,15 +4390,12 @@ function varCelula(a, b) {
 }
 function desenharTabImpConta() {
     const db = estado.db, s = estado.impAtual, at = s.at, tot = at.t.imp, ab = estado.impAbertos;
-    const impDe = (per, ks) => { if (!per) return null; let m = per.conta, x = null; for (const k of ks) { x = m.get(k); if (!x) return 0; m = x.filhos; } return x.imp; };
     const linha = (nome, x, ks, nivel, temFilhos) => {
         const k = ks.join('|'), aberto = ab.has(k);
         return '<tr class="' + (nivel === 1 ? 'fw-bold' : '') + '"' + (temFilhos ? ' style="cursor:pointer" onclick="alternarImp(\'' + k + '\')"' : '') + '>' +
             '<td style="padding-left:' + (8 + (nivel - 1) * 18) + 'px">' + (temFilhos ? (aberto ? '▾ ' : '▸ ') : '') + esc(nome) + '</td>' +
             '<td class="num">' + num(baseImposto(x)) + '</td><td class="num fw-bold">' + num(x.imp) + '</td><td class="num">' + pct(aliqImposto(x)) + '</td>' +
-            '<td class="num">' + (tot ? pct(x.imp / tot) : '—') + '</td>' +
-            '<td class="num">' + (s.y ? num(impDe(s.y, ks)) : '<span class="text-muted">—</span>') + '</td>' + varCelula(x.imp, s.y ? impDe(s.y, ks) : null) +
-            '<td class="num">' + (s.a ? num(impDe(s.a, ks)) : '<span class="text-muted">—</span>') + '</td>' + varCelula(x.imp, s.a ? impDe(s.a, ks) : null) + '</tr>';
+            '<td class="num">' + (tot ? pct(x.imp / tot) : '—') + '</td></tr>';
     };
     const rows = [];
     Array.from(at.conta.entries()).filter(e => Math.abs(e[1].imp) > 0.005).sort((a, b) => b[1].imp - a[1].imp).forEach(([c, x]) => {
@@ -4414,10 +4408,8 @@ function desenharTabImpConta() {
             Array.from(xs.filhos.entries()).filter(e => Math.abs(e[1].imp) > 0.005).sort((a, b) => b[1].imp - a[1].imp).forEach(([dt, xd]) => rows.push(linha(db.dic.det[dt] || '(sem detalhamento)', xd, [c, st, dt], 3, false)));
         });
     });
-    rows.push('<tr class="total"><td>Total</td><td class="num">' + num(at.t.fat) + '</td><td class="num">' + num(tot) + '</td><td class="num">' + pct(at.t.aliq) + '</td><td class="num">' + (tot ? '100,0%' : '—') + '</td>' +
-        '<td class="num">' + (s.y ? num(s.y.t.imp) : '—') + '</td>' + varCelula(tot, s.y ? s.y.t.imp : null) + '<td class="num">' + (s.a ? num(s.a.t.imp) : '—') + '</td>' + varCelula(tot, s.a ? s.a.t.imp : null) + '</tr>');
-    document.getElementById('tab-imp-conta').innerHTML = '<table class="tabela-bi tabela-dre"><thead><tr><th>Conta / setor / detalhamento</th><th class="num">Base (R$)</th><th class="num">Imposto (R$)</th><th class="num">Alíquota efetiva</th><th class="num">% do imposto</th>' +
-        '<th class="num">Ano anterior (R$)</th><th class="num">Variação</th><th class="num">Período anterior (R$)</th><th class="num">Variação</th></tr></thead><tbody>' + rows.join('') + '</tbody></table>' +
+    rows.push('<tr class="total"><td>Total</td><td class="num">' + num(at.t.fat) + '</td><td class="num">' + num(tot) + '</td><td class="num">' + pct(at.t.aliq) + '</td><td class="num">' + (tot ? '100,0%' : '—') + '</td></tr>');
+    document.getElementById('tab-imp-conta').innerHTML = '<table class="tabela-bi tabela-dre"><thead><tr><th>Conta / setor / detalhamento</th><th class="num">Base (R$)</th><th class="num">Imposto (R$)</th><th class="num">Alíquota efetiva</th><th class="num">% do imposto</th></tr></thead><tbody>' + rows.join('') + '</tbody></table>' +
         '<div class="small text-muted mt-2">Na linha Total, a base é o faturamento do período (a mesma do card).</div>';
 }
 function alternarImp(k) { const ab = estado.impAbertos; if (ab.has(k)) { ab.delete(k); Array.from(ab).forEach(x => { if (x.indexOf(k + '|') === 0) ab.delete(x); }); } else ab.add(k); desenharTabImpConta(); }
@@ -4425,13 +4417,10 @@ function desenharTabImpDim() {
     const db = estado.db, s = estado.impAtual, v = estado.impVisao, at = s.at, tot = at.t.imp;
     const nome = k => v === 'neg' ? db.dic.neg[k] : db.dic.cli[k];
     const lista = Array.from(at[v].entries()).filter(e => Math.abs(e[1].imp) > 0.005 || Math.abs(e[1].fat) > 0.005).sort((a, b) => b[1].imp - a[1].imp);
-    const de = (per, k) => per ? (per[v].get(k) || { imp: 0, fat: 0 }) : null;
-    document.getElementById('tab-imp-dim').innerHTML = '<table class="tabela-bi tabela-dre"><thead><tr><th>' + (v === 'neg' ? 'Negócio' : 'Cliente') + '</th><th class="num">Faturamento (R$)</th><th class="num">Imposto (R$)</th><th class="num">Carga sobre o faturamento</th><th class="num">% do imposto</th>' +
-        '<th class="num">Imposto ano anterior (R$)</th><th class="num">Variação</th><th class="num">Carga ano anterior</th></tr></thead><tbody>' +
-        lista.map(([k, x]) => { const y = de(s.y, k); return '<tr><td><strong>' + esc(nome(k)) + '</strong></td><td class="num">' + num(x.fat) + '</td><td class="num fw-bold">' + num(x.imp) + '</td><td class="num">' + (x.fat ? pct(x.imp / x.fat) : '—') + '</td>' +
-            '<td class="num">' + (tot ? pct(x.imp / tot) : '—') + '</td><td class="num">' + (y ? num(y.imp) : '—') + '</td>' + varCelula(x.imp, y ? y.imp : null) + '<td class="num">' + (y && y.fat ? pct(y.imp / y.fat) : '—') + '</td></tr>'; }).join('') +
-        '<tr class="total"><td>Total</td><td class="num">' + num(at.t.fat) + '</td><td class="num">' + num(tot) + '</td><td class="num">' + pct(at.t.aliq) + '</td><td class="num">' + (tot ? '100,0%' : '—') + '</td><td class="num">' + (s.y ? num(s.y.t.imp) : '—') + '</td>' +
-        varCelula(tot, s.y ? s.y.t.imp : null) + '<td class="num">' + (s.y ? pct(s.y.t.aliq) : '—') + '</td></tr></tbody></table>';
+    document.getElementById('tab-imp-dim').innerHTML = '<table class="tabela-bi tabela-dre"><thead><tr><th>' + (v === 'neg' ? 'Negócio' : 'Cliente') + '</th><th class="num">Faturamento (R$)</th><th class="num">Imposto (R$)</th><th class="num">Carga sobre o faturamento</th><th class="num">% do imposto</th></tr></thead><tbody>' +
+        lista.map(([k, x]) => '<tr><td><strong>' + esc(nome(k)) + '</strong></td><td class="num">' + num(x.fat) + '</td><td class="num fw-bold">' + num(x.imp) + '</td><td class="num">' + (x.fat ? pct(x.imp / x.fat) : '—') + '</td>' +
+            '<td class="num">' + (tot ? pct(x.imp / tot) : '—') + '</td></tr>').join('') +
+        '<tr class="total"><td>Total</td><td class="num">' + num(at.t.fat) + '</td><td class="num">' + num(tot) + '</td><td class="num">' + pct(at.t.aliq) + '</td><td class="num">' + (tot ? '100,0%' : '—') + '</td></tr></tbody></table>';
 }
 function desenharTabImpMes() {
     const db = estado.db, at = estado.impAtual.at;
