@@ -231,6 +231,11 @@
         .meta-analise { font-size: .8rem; color: var(--fc-texto-suave); background: var(--fc-fundo); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
         .alerta-analise { background: #fff7ec; border: 1px solid #f2c894; color: #8a5a1c; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; font-size: .85rem; }
         .rec-analise li { margin-bottom: 8px; }
+        /* r243: DRE mês a mês */
+        .tabela-dre-mes td:first-child, .tabela-dre-mes th:first-child { position: sticky; left: 0; background: #fff; z-index: 1; min-width: 230px; }
+        .tabela-dre-mes tr.dre-bloco td { background: var(--fc-primaria, #001528); color: #fff; font-weight: 700; position: static; }
+        .tabela-dre-mes tr.dre-neg td { background: #f3f6f9; }
+        .tabela-dre-mes tr.dre-sub td:first-child { padding-left: 22px; }
         /* r240: história, ponte e duas leituras */
         .historia-analise { background: #f3f9ec; border-left: 5px solid var(--fc-acao, #5DC500); border-radius: 8px; padding: 10px 14px 2px; margin-bottom: 8px; }
         .img-ponte { width: 100%; height: auto; border: 1px solid var(--fc-borda); border-radius: 10px; margin-bottom: 8px; }
@@ -483,6 +488,7 @@ const ABAS = [
     // r147: novas abas (regra dos cards principais: todas as contas, exceto ADIANTAMENTO)
     { id: 'ops', titulo: 'Margem por Operação', nova: true },
     { id: 'dre', titulo: 'DRE Gerencial', nova: true },
+    { id: 'imp', titulo: 'Impostos', nova: true },   // r242: impostos por conta, negócio, cliente e mês
     { id: 'vaz', titulo: 'Diagnóstico de Vazamentos', nova: true },
     { id: 'rat', titulo: 'Rateio' }   // r239: divisão do lucro líquido entre os sócios
 ];
@@ -1761,7 +1767,7 @@ function desenharCards() {
     const dados = {
         fat:    { valor: brl(t.fat), sub: 'Todas as contas, exceto Adiantamento' },
         custo:  { valor: brl(t.custo), sub: 'Todas as contas, exceto Adiantamento' },
-        imp:    { valor: brl(t.imp), sub: 'Coluna Imposto' },
+        imp:    { valor: brl(t.imp), sub: t.fat ? 'Alíquota ' + pct(t.imp / t.fat) + ' do faturamento' : 'Sem faturamento no período', subVisivel: true },   // r242: alíquota visível
         margem: { valor: pct(t.margem), sub: 'Lucro ' + brl(t.lucro), classe: t.margem !== null && t.margem < 0 ? 'kpi-negativo' : '' },
         // r191: lucro e retorno sobre a folha (conta PESSOAL)
         lucro:  { valor: brl(t.lucro), sub: 'Faturamento − custo − imposto', classe: t.lucro < 0 ? 'kpi-negativo' : '' },
@@ -1784,6 +1790,7 @@ function desenharCards() {
                '<span class="kpi-alca" aria-hidden="true" title="Arrastar">⠿</span>' +
                '<div class="kpi-rotulo">' + esc(c.rotulo) + '</div>' +
                '<div class="kpi-valor ' + (d.classe || '') + '">' + esc(d.valor) + '</div>' +
+               (d.subVisivel ? '<div class="kpi-sub">' + esc(d.sub) + '</div>' : '') +   // r242: só o card Impostos mostra o subtexto (alíquota)
                '</div>';   // r142: nenhum card do topo tem subtitulo (o texto segue no aria-label)
     }).join('') || '<div class="aviso-vazio w-100">Nenhum card exibido. Use ⚙ Cards para escolher.</div>';
     if (focado) { const el = linha.querySelector('[data-card="' + focado + '"]'); if (el) el.focus(); }
@@ -3252,6 +3259,7 @@ function fmtAnalise(perm) {
     };
     const PP = v => {
         if (v === null || v === undefined || !isFinite(v)) return 'indisponível';
+        if (Math.abs(v * 100) < 0.05) v = 0;   // r242: sem "-0,0 p.p."
         const t = (v * 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' p.p.'; perm.add(normNumero(t)); return t;
     };
     const I = v => fmtNum.format(v || 0);
@@ -3344,6 +3352,11 @@ function pontesNova(abaId, db, ef, L, comp, iY, iA) {
                 inicio: { nome: 'Lucro líquido ' + per, v: d0.ll }, fim: { nome: 'Lucro líquido do período', v: d1.ll },
                 fixos: passosFaturamento(d1.fat, u1.u, d0.fat, u0.u).concat([{ nome: 'Imposto', v: -(d1.imp - d0.imp) }]),
                 outros: CAMADAS_DRE.map((cm, k) => ({ nome: cm[1], v: -(d1.camadas[k] - d0.camadas[k]) })), maxOutros: 8, nomeDemais: 'Demais' }));
+        } else if (abaId === 'imp') {   // r242: imposto = faturamento × alíquota efetiva
+            const x1 = calcularImpostos(db, L).t, x0 = calcularImpostos(db, L0).t;
+            out.push(montarPonte({ titulo: 'Ponte do imposto', comparacao: c.rot, sentido: 'custo',
+                inicio: { nome: 'Impostos ' + per, v: x0.imp }, fim: { nome: 'Impostos do período', v: x1.imp },
+                fixos: passosFaturamento(x1.imp, x1.fat, x0.imp, x0.fat, 'Efeito do faturamento', 'Efeito da alíquota efetiva'), outros: [], nomeDemais: 'Demais' }));
         } else if (abaId === 'ops') {
             const o1 = calcularOperacoes(db, L), o0 = calcularOperacoes(db, L0);
             out.push(montarPonte({ titulo: 'Ponte da margem direta das operações', comparacao: c.rot, sentido: 'lucro',
@@ -3359,6 +3372,57 @@ function pontesNova(abaId, db, ef, L, comp, iY, iA) {
     });
     return out;
 }
+// r242: alíquotas efetivas calculadas (a IA não faz contas)
+function aliquotasParaPacote(db, ef, L, iY, F) {
+    const x = calcularImpostos(db, L), y = iY.size ? calcularImpostos(db, linhasTodasContas(db, ef, iY)) : null;
+    const lst = (mapa, mapaY, nomeFn, usarBase) => Array.from(mapa.entries()).filter(e => Math.abs(e[1].imp) > 0.005).sort((a, b) => b[1].imp - a[1].imp).slice(0, 15).map(([k, v]) => {
+        const vy = mapaY ? mapaY.get(k) : null, al = usarBase ? aliqImposto(v) : (v.fat ? v.imp / v.fat : null), aly = vy ? (usarBase ? aliqImposto(vy) : (vy.fat ? vy.imp / vy.fat : null)) : null;
+        return { item: nomeFn(k), base: F.R(usarBase ? baseImposto(v) : v.fat), imposto: F.R(v.imp), aliquota_efetiva: F.P(al),
+                 aliquota_ano_anterior: aly === null ? 'indisponível' : F.P(aly), variacao_da_aliquota: al !== null && aly !== null ? F.PP(al - aly) : 'indisponível' };
+    });
+    return {
+        observacao: 'Alíquota efetiva por conta = imposto ÷ base da conta (faturamento lançado nela; se não tiver faturamento, o valor lançado). Por negócio, cliente e mês = imposto ÷ faturamento.',
+        geral: { impostos: F.R(x.t.imp), faturamento: F.R(x.t.fat), aliquota_efetiva: F.P(x.t.aliq), aliquota_ano_anterior: y ? F.P(y.t.aliq) : 'indisponível',
+                 variacao_da_aliquota: y && x.t.aliq !== null && y.t.aliq !== null ? F.PP(x.t.aliq - y.t.aliq) : 'indisponível' },
+        por_conta: lst(x.conta, y ? y.conta : null, k => db.dic.conta[k], true),
+        por_negocio: lst(x.neg, y ? y.neg : null, k => db.dic.neg[k], false),
+        por_cliente: lst(x.cli, y ? y.cli : null, k => db.dic.cli[k], false),
+        por_mes: Array.from(x.mes.keys()).sort((a, b) => db.meses[a].localeCompare(db.meses[b])).map(m => { const v = x.mes.get(m); return { mes: rotuloMes(db.meses[m]), imposto: F.R(v.imp), aliquota_efetiva: F.P(v.fat ? v.imp / v.fat : null) }; })
+    };
+}
+// r243: DRE com negócios nas colunas e DRE mês a mês (negócios somados + cada negócio), já calculadas
+function dreVisoesParaPacote(db, L, F) {
+    const d = calcularDRE(db, L), mn = calcularDREMesNeg(db, L);
+    const meses = Array.from(d.mensal.keys()).sort((a, b) => db.meses[a].localeCompare(db.meses[b]));
+    const dreCompleta = x => {
+        const o = { faturamento: F.R(x.fat), imposto: F.R(x.imp) };
+        CAMADAS_DRE.forEach((c, k) => { if (k === IDX_INV_DRE) o.lucro_operacional_antes_do_investimento = F.R(lucroAntesInv(x)); if (Math.abs(x.camadas[k]) > 0.005) o[nomeChave(c[1])] = F.R(x.camadas[k]); });
+        o.lucro_liquido = F.R(x.ll); o.margem_liquida = x.margem === null ? 'sem faturamento' : F.P(x.margem);
+        return o;
+    };
+    const negs = Array.from(mn.entries()).filter(e => Math.abs(e[1].total.fat) > 0.005 || Math.abs(e[1].total.custo8) > 0.005).sort((a, b) => b[1].total.fat - a[1].total.fat);
+    const melhorPior = mapa => {
+        const l = Array.from(mapa.entries()).filter(e => Math.abs(e[1].fat) > 0.005 || Math.abs(e[1].ll) > 0.005).sort((a, b) => b[1].ll - a[1].ll);
+        if (l.length < 2) return {};
+        return { melhor_mes: rotuloMes(db.meses[l[0][0]]) + ' (' + F.R(l[0][1].ll) + ')', pior_mes: rotuloMes(db.meses[l[l.length - 1][0]]) + ' (' + F.R(l[l.length - 1][1].ll) + ')',
+                 meses_com_prejuizo: l.filter(e => e[1].ll < -0.005).map(e => rotuloMes(db.meses[e[0]])).sort().join(', ') || 'nenhum' };
+    };
+    return {
+        dre_negocios_nas_colunas: {
+            observacao: 'Visão "negócios nas colunas" da aba: DRE completa de cada negócio no período, com os filtros da tela.',
+            negocios: negs.map(([n, x]) => Object.assign({ negocio: db.dic.neg[n] }, dreCompleta(x.total))),
+            total_dos_negocios_selecionados: dreCompleta(d.total)
+        },
+        dre_mes_a_mes: {
+            observacao: 'Visão "mês a mês" da aba: primeiro os negócios selecionados somados, depois cada negócio. Melhor e pior mês pelo lucro líquido.',
+            negocios_somados: Object.assign({ meses: meses.map(m => Object.assign({ mes: rotuloMes(db.meses[m]) }, dreCompleta(d.mensal.get(m)))) }, melhorPior(d.mensal)),
+            por_negocio: negs.map(([n, x]) => Object.assign({ negocio: db.dic.neg[n],
+                meses: meses.map(m => { const v = x.mensal.get(m); return v ? { mes: rotuloMes(db.meses[m]), faturamento: F.R(v.fat), lucro_liquido: F.R(v.ll), margem_liquida: v.margem === null ? 'sem faturamento' : F.P(v.margem) }
+                                                                     : { mes: rotuloMes(db.meses[m]), sem_lancamentos: true }; }) }, melhorPior(x.mensal)))
+        }
+    };
+}
+function nomeChave(t) { return normBI(t).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, ''); }
 function pontesParaPacote(pontes, F) {
     return (pontes || []).map(p => ({
         titulo: p.titulo, comparacao: p.comparacao,
@@ -3654,6 +3718,16 @@ function montarAutomaticaV2(v, pc) {
     const op = d.operacoes_no_prejuizo;
     if (op) opExtra.push({ titulo: 'Operações no prejuízo', paragrafos: [op.operacoes_com_margem_direta_negativa + ' de ' + op.operacoes_no_periodo + ' operações tiveram margem direta negativa, somando ' +
         op.margem_direta_somada_dessas_operacoes + '.' + (op.principais_clientes.length ? ' Principais clientes: ' + op.principais_clientes.map(x => x.cliente + ' (' + x.operacoes + ' operações, ' + x.margem_direta + ')').join('; ') + '.' : '')] });
+    if (pc.dre_mes_a_mes) {   // r243
+        const dm = pc.dre_mes_a_mes, ns = dm.negocios_somados;
+        opExtra.push({ titulo: 'DRE mês a mês', paragrafos: [
+            'Negócios somados: ' + ns.meses.map(x => x.mes + ' ' + x.lucro_liquido + ' (' + x.margem_liquida + ')').join('; ') + '.' + (ns.melhor_mes ? ' Melhor mês: ' + ns.melhor_mes + '. Pior mês: ' + ns.pior_mes + '. Meses com prejuízo: ' + ns.meses_com_prejuizo + '.' : '')]
+            .concat(dm.por_negocio.filter(x => x.melhor_mes).slice(0, 10).map(x => x.negocio + ': melhor mês ' + x.melhor_mes + ', pior mês ' + x.pior_mes + ', meses com prejuízo: ' + x.meses_com_prejuizo + '.')) });
+    }
+    if (pc.dre_negocios_nas_colunas) {
+        est.push({ titulo: 'DRE por negócio', paragrafos: pc.dre_negocios_nas_colunas.negocios.slice(0, 10).map(x => x.negocio + ': faturamento ' + x.faturamento + ', imposto ' + x.imposto +
+            ', lucro operacional antes do investimento ' + x.lucro_operacional_antes_do_investimento + ', lucro líquido ' + x.lucro_liquido + ' (margem ' + x.margem_liquida + ').') });
+    }
     const m = d.meses_pelo_resultado_liquido;
     if (m) opExtra.push({ titulo: 'Melhor e pior mês', paragrafos: ['Melhor mês: ' + m.melhor_mes.mes + ' (lucro líquido de ' + m.melhor_mes.lucro_liquido + ', margem de ' + m.melhor_mes.margem_liquida +
         '). Pior mês: ' + m.pior_mes.mes + ' (lucro líquido de ' + m.pior_mes.lucro_liquido + ', margem de ' + m.pior_mes.margem_liquida + '). Meses com prejuízo: ' + m.meses_com_prejuizo + '.'] });
@@ -3902,6 +3976,11 @@ function tabelasAnalise(a) {
     out.push({ titulo: 'Indicadores', cab: ['Indicador', 'Período', 'Ano anterior', 'Variação', 'Período anterior', 'Variação'],
                linhas: pc.indicadores.map(x => [x.indicador, x.atual, x.ano_anterior, x.variacao_ano_anterior, x.periodo_anterior, x.variacao_periodo_anterior]) });
     tabelasPontes(pc).forEach(t => out.push(t));   // r240
+    if (pc.dre_mes_a_mes) {   // r243
+        const dm = pc.dre_mes_a_mes;
+        out.push({ titulo: 'DRE mês a mês — lucro líquido por negócio', cab: ['Negócio'].concat(dm.negocios_somados.meses.map(x => x.mes)),
+                   linhas: [['Negócios somados'].concat(dm.negocios_somados.meses.map(x => x.lucro_liquido))].concat(dm.por_negocio.map(n => [n.negocio].concat(n.meses.map(x => x.sem_lancamentos ? '—' : x.lucro_liquido)))) });
+    }
     tabelasRateio(pc).forEach(t => out.push(t));   // r240
     const fxTab = (fx, rotulo) => {
         if (typeof fx !== 'object') return;
@@ -4226,7 +4305,140 @@ function canvasEm(idCaixa, idCanvas, rotulo) {
 function desenharAbaNova(aba) {
     if (aba.id === 'ops') desenharAbaOperacoes();
     else if (aba.id === 'dre') desenharAbaDRE();
+    else if (aba.id === 'imp') desenharAbaImpostos();   // r242
     else desenharAbaVazamentos();
+}
+
+// =====================================================================
+// r242: ABA IMPOSTOS — impostos (coluna Imposto) por conta, setor e detalhamento,
+// por negócio e cliente, mês a mês e comparação com o ano anterior e o período anterior.
+// Mesmas linhas do card Impostos: o total da aba é sempre igual ao card.
+// =====================================================================
+function calcularImpostos(db, L) {
+    const t = { imp: 0, fat: 0 }, conta = new Map(), neg = new Map(), cli = new Map(), mes = new Map();
+    const ag = (m, k) => { let x = m.get(k); if (!x) { x = { imp: 0, fat: 0, custo: 0, filhos: new Map() }; m.set(k, x); } return x; };
+    for (let j = 0; j < L.length; j++) {
+        const i = L[j], im = db.imp[i] || 0, f = db.fat[i] || 0, c = db.custo[i] || 0;
+        t.imp += im; t.fat += f;
+        [ag(neg, db.neg[i]), ag(cli, db.cli[i]), ag(mes, db.mes[i])].forEach(x => { x.imp += im; x.fat += f; });
+        const a = ag(conta, db.conta[i]), s = ag(a.filhos, db.setor[i]), d = ag(s.filhos, db.det[i]);
+        [a, s, d].forEach(x => { x.imp += im; x.fat += f; x.custo += c; });
+    }
+    t.aliq = t.fat ? t.imp / t.fat : null;
+    return { t: t, conta: conta, neg: neg, cli: cli, mes: mes };
+}
+// Base da alíquota de uma conta: o faturamento lançado nela; se não tiver faturamento, o valor (custo) lançado
+function baseImposto(x) { return Math.abs(x.fat) > 0.005 ? x.fat : x.custo; }
+function aliqImposto(x) { const b = baseImposto(x); return Math.abs(b) > 0.005 ? x.imp / b : null; }
+function periodosImpostos(db, ef, L) {
+    const meses = mesesDoContexto(db, L), comp = meses.length ? periodosComparacao(meses) : null;
+    const calc = lista => { if (!comp) return null; const ix = idxDeMeses(db, lista); if (!ix.size) return null; const LL = linhasTodasContas(db, ef, ix); return LL.length ? calcularImpostos(db, LL) : null; };
+    return { meses: meses, comp: comp, y: comp ? calc(comp.yoy) : null, a: comp ? calc(comp.anterior) : null };
+}
+function desenharAbaImpostos() {
+    const db = estado.db, ef = estado.cascata.efetivo, L = linhasTodasContas(db, ef, null);
+    const at = calcularImpostos(db, L), pr = periodosImpostos(db, ef, L);
+    estado.impAtual = { at: at, y: pr.y, a: pr.a, comp: pr.comp };
+    if (!estado.impVisao) estado.impVisao = 'neg';
+    if (!estado.impAbertos) estado.impAbertos = new Set();
+    const alvo = document.getElementById('conteudo-aba');
+    alvo.innerHTML = esqueletoNova('Imposto por conta', 'Imposto e alíquota mês a mês',
+        'Contas com valor na coluna Imposto. As 12 maiores.',
+        'Barras: imposto do mês. Linha: alíquota efetiva (imposto ÷ faturamento do mês).') +
+        '<section class="bi-painel"><h3>Impostos por conta</h3><div class="explica">Clique na conta para abrir setores e detalhamentos. Alíquota efetiva = imposto ÷ base da conta (o faturamento lançado nela; se a conta não tem faturamento, o valor lançado). ' +
+        (pr.comp ? 'Comparações: ' + (pr.y ? periodoTexto(pr.comp.yoy) : 'ano anterior sem dados') + ' (ano anterior) e ' + (pr.a ? periodoTexto(pr.comp.anterior) : 'sem dados') + ' (período anterior).' : '') + '</div>' +
+        '<div class="tabela-rolagem" id="tab-imp-conta"></div></section>' +
+        '<section class="bi-painel"><div class="painel-cabeca"><h3>Impostos por negócio e cliente</h3><div class="btn-group grupo-nivel" role="tablist" id="imp-visao">' +
+          '<button class="btn btn-outline-secondary" data-v="neg">Negócio</button><button class="btn btn-outline-secondary" data-v="cli">Cliente</button></div></div>' +
+        '<div class="explica">Carga sobre o faturamento = imposto ÷ faturamento do negócio ou cliente.</div><div class="tabela-rolagem" id="tab-imp-dim"></div></section>' +
+        '<section class="bi-painel"><h3>Mês a mês</h3><div class="tabela-rolagem" id="tab-imp-mes"></div></section>';
+    const contasComImp = Array.from(at.conta.entries()).filter(e => Math.abs(e[1].imp) > 0.005);
+    const yImp = pr.y ? pr.y.t.imp : null;
+    document.getElementById('cards-aba').innerHTML =
+        cardAba('Impostos', brl(at.t.imp), at.t.aliq === null ? 'Sem faturamento no período' : 'Alíquota efetiva de ' + pct(at.t.aliq) + ' sobre o faturamento', '#c0392b') +
+        cardAba('Faturamento', brl(at.t.fat), 'Base da alíquota efetiva', '#0a3a68') +
+        cardAba('Alíquota efetiva', pct(at.t.aliq), pr.y && pr.y.t.aliq !== null && at.t.aliq !== null ? 'Ano anterior: ' + pct(pr.y.t.aliq) + ' (' + ((at.t.aliq - pr.y.t.aliq) >= 0 ? '+' : '') + ((at.t.aliq - pr.y.t.aliq) * 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' p.p.)' : 'Imposto ÷ faturamento', '#E8872B') +
+        cardAba('Variação vs ano anterior', yImp === null ? '—' : ((at.t.imp - yImp) >= 0 ? '+' : '') + brl(at.t.imp - yImp), yImp === null ? 'Sem dados no mesmo período do ano anterior' : 'Impostos de ' + brl(yImp) + ' em ' + periodoTexto(pr.comp.yoy), '#5DC500') +
+        cardAba('Contas com imposto', fmtNum.format(contasComImp.length), 'Contas com valor na coluna Imposto', '#7f8c8d');
+    if (!L.length || Math.abs(at.t.imp) < 0.005) {
+        document.getElementById('cx-nova-esq').innerHTML = document.getElementById('cx-nova-dir').innerHTML = '<div class="aviso-vazio">Nenhum imposto nos filtros escolhidos.</div>';
+    } else {
+        const top = contasComImp.sort((a, b) => b[1].imp - a[1].imp).slice(0, 12);
+        estado.graficos.impConta = new Chart(canvasEm('cx-nova-esq', 'gr-imp-conta', 'Imposto por conta'), {
+            type: 'bar',
+            data: { labels: top.map(e => db.dic.conta[e[0]]), datasets: [{ label: 'Imposto', data: top.map(e => e[1].imp), backgroundColor: '#c0392b', borderRadius: 3 }] },
+            options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => brl(c.raw) + ' · alíquota ' + pct(aliqImposto(top[c.dataIndex][1])) } } },
+                       scales: { x: Object.assign(eixoMoeda(), { beginAtZero: true }), y: { grid: { display: false }, ticks: { font: { size: 11 } } } } }
+        });
+        const ms = Array.from(at.mes.keys()).sort((a, b) => db.meses[a].localeCompare(db.meses[b]));
+        estado.graficos.impMes = new Chart(canvasEm('cx-nova-dir', 'gr-imp-mes', 'Imposto e alíquota mês a mês'), {
+            data: { labels: ms.map(m => rotuloMes(db.meses[m])), datasets: [
+                { type: 'bar', label: 'Imposto', data: ms.map(m => at.mes.get(m).imp), backgroundColor: '#c0392b', borderRadius: 3, maxBarThickness: 30, yAxisID: 'y' },
+                { type: 'line', label: 'Alíquota efetiva', data: ms.map(m => { const x = at.mes.get(m); return x.fat ? x.imp / x.fat * 100 : null; }), borderColor: '#001528', backgroundColor: '#001528', tension: .25, yAxisID: 'y1' }] },
+            options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+                       plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: c => c.dataset.yAxisID === 'y1' ? 'Alíquota: ' + (c.raw === null ? '—' : c.raw.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%') : 'Imposto: ' + brl(c.raw) } } },
+                       scales: { x: { grid: { display: false } }, y: Object.assign(eixoMoeda(), { beginAtZero: true }),
+                                 y1: { position: 'right', beginAtZero: true, grid: { display: false }, ticks: { callback: v => v.toLocaleString('pt-BR') + '%' } } } }
+        });
+    }
+    desenharTabImpConta(); desenharTabImpDim(); desenharTabImpMes();
+    document.querySelectorAll('#imp-visao button').forEach(b => {
+        b.classList.toggle('active', b.dataset.v === estado.impVisao);
+        b.onclick = () => { estado.impVisao = b.dataset.v; document.querySelectorAll('#imp-visao button').forEach(x => x.classList.toggle('active', x === b)); desenharTabImpDim(); };
+    });
+}
+function varCelula(a, b) {
+    if (b === null || b === undefined) return '<td class="num"><span class="text-muted">—</span></td>';
+    const d = a - b; return '<td class="num' + classeValor(d) + '">' + (d > 0 ? '+' : '') + num(d) + (b ? '<span class="pct-dre">' + (d > 0 ? '+' : '') + pct(d / Math.abs(b)) + '</span>' : '') + '</td>';
+}
+function desenharTabImpConta() {
+    const db = estado.db, s = estado.impAtual, at = s.at, tot = at.t.imp, ab = estado.impAbertos;
+    const impDe = (per, ks) => { if (!per) return null; let m = per.conta, x = null; for (const k of ks) { x = m.get(k); if (!x) return 0; m = x.filhos; } return x.imp; };
+    const linha = (nome, x, ks, nivel, temFilhos) => {
+        const k = ks.join('|'), aberto = ab.has(k);
+        return '<tr class="' + (nivel === 1 ? 'fw-bold' : '') + '"' + (temFilhos ? ' style="cursor:pointer" onclick="alternarImp(\'' + k + '\')"' : '') + '>' +
+            '<td style="padding-left:' + (8 + (nivel - 1) * 18) + 'px">' + (temFilhos ? (aberto ? '▾ ' : '▸ ') : '') + esc(nome) + '</td>' +
+            '<td class="num">' + num(baseImposto(x)) + '</td><td class="num fw-bold">' + num(x.imp) + '</td><td class="num">' + pct(aliqImposto(x)) + '</td>' +
+            '<td class="num">' + (tot ? pct(x.imp / tot) : '—') + '</td>' +
+            '<td class="num">' + (s.y ? num(impDe(s.y, ks)) : '<span class="text-muted">—</span>') + '</td>' + varCelula(x.imp, s.y ? impDe(s.y, ks) : null) +
+            '<td class="num">' + (s.a ? num(impDe(s.a, ks)) : '<span class="text-muted">—</span>') + '</td>' + varCelula(x.imp, s.a ? impDe(s.a, ks) : null) + '</tr>';
+    };
+    const rows = [];
+    Array.from(at.conta.entries()).filter(e => Math.abs(e[1].imp) > 0.005).sort((a, b) => b[1].imp - a[1].imp).forEach(([c, x]) => {
+        const kc = String(c);
+        rows.push(linha(db.dic.conta[c], x, [c], 1, true));
+        if (!ab.has(kc)) return;
+        Array.from(x.filhos.entries()).filter(e => Math.abs(e[1].imp) > 0.005).sort((a, b) => b[1].imp - a[1].imp).forEach(([st, xs]) => {
+            rows.push(linha(db.dic.setor[st] || '(sem setor)', xs, [c, st], 2, true));
+            if (!ab.has(kc + '|' + st)) return;
+            Array.from(xs.filhos.entries()).filter(e => Math.abs(e[1].imp) > 0.005).sort((a, b) => b[1].imp - a[1].imp).forEach(([dt, xd]) => rows.push(linha(db.dic.det[dt] || '(sem detalhamento)', xd, [c, st, dt], 3, false)));
+        });
+    });
+    rows.push('<tr class="total"><td>Total</td><td class="num">' + num(at.t.fat) + '</td><td class="num">' + num(tot) + '</td><td class="num">' + pct(at.t.aliq) + '</td><td class="num">' + (tot ? '100,0%' : '—') + '</td>' +
+        '<td class="num">' + (s.y ? num(s.y.t.imp) : '—') + '</td>' + varCelula(tot, s.y ? s.y.t.imp : null) + '<td class="num">' + (s.a ? num(s.a.t.imp) : '—') + '</td>' + varCelula(tot, s.a ? s.a.t.imp : null) + '</tr>');
+    document.getElementById('tab-imp-conta').innerHTML = '<table class="tabela-bi tabela-dre"><thead><tr><th>Conta / setor / detalhamento</th><th class="num">Base (R$)</th><th class="num">Imposto (R$)</th><th class="num">Alíquota efetiva</th><th class="num">% do imposto</th>' +
+        '<th class="num">Ano anterior (R$)</th><th class="num">Variação</th><th class="num">Período anterior (R$)</th><th class="num">Variação</th></tr></thead><tbody>' + rows.join('') + '</tbody></table>' +
+        '<div class="small text-muted mt-2">Na linha Total, a base é o faturamento do período (a mesma do card).</div>';
+}
+function alternarImp(k) { const ab = estado.impAbertos; if (ab.has(k)) { ab.delete(k); Array.from(ab).forEach(x => { if (x.indexOf(k + '|') === 0) ab.delete(x); }); } else ab.add(k); desenharTabImpConta(); }
+function desenharTabImpDim() {
+    const db = estado.db, s = estado.impAtual, v = estado.impVisao, at = s.at, tot = at.t.imp;
+    const nome = k => v === 'neg' ? db.dic.neg[k] : db.dic.cli[k];
+    const lista = Array.from(at[v].entries()).filter(e => Math.abs(e[1].imp) > 0.005 || Math.abs(e[1].fat) > 0.005).sort((a, b) => b[1].imp - a[1].imp);
+    const de = (per, k) => per ? (per[v].get(k) || { imp: 0, fat: 0 }) : null;
+    document.getElementById('tab-imp-dim').innerHTML = '<table class="tabela-bi tabela-dre"><thead><tr><th>' + (v === 'neg' ? 'Negócio' : 'Cliente') + '</th><th class="num">Faturamento (R$)</th><th class="num">Imposto (R$)</th><th class="num">Carga sobre o faturamento</th><th class="num">% do imposto</th>' +
+        '<th class="num">Imposto ano anterior (R$)</th><th class="num">Variação</th><th class="num">Carga ano anterior</th></tr></thead><tbody>' +
+        lista.map(([k, x]) => { const y = de(s.y, k); return '<tr><td><strong>' + esc(nome(k)) + '</strong></td><td class="num">' + num(x.fat) + '</td><td class="num fw-bold">' + num(x.imp) + '</td><td class="num">' + (x.fat ? pct(x.imp / x.fat) : '—') + '</td>' +
+            '<td class="num">' + (tot ? pct(x.imp / tot) : '—') + '</td><td class="num">' + (y ? num(y.imp) : '—') + '</td>' + varCelula(x.imp, y ? y.imp : null) + '<td class="num">' + (y && y.fat ? pct(y.imp / y.fat) : '—') + '</td></tr>'; }).join('') +
+        '<tr class="total"><td>Total</td><td class="num">' + num(at.t.fat) + '</td><td class="num">' + num(tot) + '</td><td class="num">' + pct(at.t.aliq) + '</td><td class="num">' + (tot ? '100,0%' : '—') + '</td><td class="num">' + (s.y ? num(s.y.t.imp) : '—') + '</td>' +
+        varCelula(tot, s.y ? s.y.t.imp : null) + '<td class="num">' + (s.y ? pct(s.y.t.aliq) : '—') + '</td></tr></tbody></table>';
+}
+function desenharTabImpMes() {
+    const db = estado.db, at = estado.impAtual.at;
+    const ms = Array.from(at.mes.keys()).sort((a, b) => db.meses[a].localeCompare(db.meses[b]));
+    document.getElementById('tab-imp-mes').innerHTML = '<table class="tabela-bi tabela-dre"><thead><tr><th>Mês</th><th class="num">Faturamento (R$)</th><th class="num">Imposto (R$)</th><th class="num">Alíquota efetiva</th></tr></thead><tbody>' +
+        ms.map(m => { const x = at.mes.get(m); return '<tr><td>' + esc(rotuloMes(db.meses[m])) + '</td><td class="num">' + num(x.fat) + '</td><td class="num fw-bold">' + num(x.imp) + '</td><td class="num">' + (x.fat ? pct(x.imp / x.fat) : '—') + '</td></tr>'; }).join('') +
+        '<tr class="total"><td>Total</td><td class="num">' + num(at.t.fat) + '</td><td class="num">' + num(at.t.imp) + '</td><td class="num">' + pct(at.t.aliq) + '</td></tr></tbody></table>';
 }
 
 // ---------------- Margem por Operação ----------------
@@ -4339,7 +4551,11 @@ function desenharAbaDRE() {
         'Colunas: lucro líquido do mês. Linha: margem líquida (eixo à direita).') +
         '<section class="bi-painel"><h3>DRE por negócio</h3><div class="explica">Cada célula mostra o valor e, abaixo, o percentual sobre o faturamento do negócio. ' +
         '“Estrutura sem receita ligada” = custos lançados em clientes que nunca faturaram (ex.: DESPESA ADMINISTRATIVA, INVESTIMENTO).</div>' +
-        '<div class="tabela-rolagem" id="tab-dre"></div></section>';
+        '<div class="tabela-rolagem" id="tab-dre"></div></section>' +
+        '<section class="bi-painel"><h3>DRE mês a mês</h3><div class="explica">Primeiro os negócios selecionados somados; embaixo, cada negócio (clique no nome para abrir a DRE completa dele). ' +   // r243
+        'Cada célula mostra o valor e, abaixo, o percentual sobre o faturamento do mês.</div><div class="tabela-rolagem" id="tab-dre-mes"></div></section>';
+    estado.dreMesAtual = { d: d, mn: calcularDREMesNeg(db, L) };   // r243
+    if (!estado.dreMesAbertos) estado.dreMesAbertos = new Set();
     document.getElementById('cards-aba').innerHTML =
         cardAba('Faturamento', brl(t.fat), '', '#5DC500') +
         cardAba('Lucro operacional antes do investimento', brl(lucroAntesInv(t)), t.fat ? pct(lucroAntesInv(t) / t.fat) + ' do faturamento' : '', '#2f6ea3', lucroAntesInv(t) < 0 ? 'kpi-negativo' : '') +   // r192
@@ -4349,6 +4565,7 @@ function desenharAbaDRE() {
     if (!t.fat && !t.custo8) {
         document.getElementById('cx-nova-esq').innerHTML = document.getElementById('cx-nova-dir').innerHTML = '<div class="aviso-vazio">Nenhum lançamento nos filtros escolhidos.</div>';
         document.getElementById('tab-dre').innerHTML = '';
+        document.getElementById('tab-dre-mes').innerHTML = '';
         return;
     }
     // Cascata
@@ -4392,7 +4609,50 @@ function desenharAbaDRE() {
     linhas.push(linha('Resultado com todas as contas', x => x.resultadoTotal, 'nivel-0', true));
     document.getElementById('tab-dre').innerHTML = '<table class="tabela-bi tabela-dre"><thead><tr><th>Linha</th>' + colunas.map(c => '<th class="num">' + esc(c.nome) + '</th>').join('') + '</tr></thead><tbody>' + linhas.join('') + '</tbody></table>' +
         '<div class="small text-muted mt-2">“Outras contas” reúne Transferência Bancos, Empréstimo Inv, Ressarcimento, receitas administrativas e financeiras e o custo lançado na própria conta Faturamento. “Resultado com todas as contas” é o mesmo número dos cards do topo.</div>';
+    desenharDREMes();   // r243
 }
+// ---------------- r243: DRE mês a mês (negócios somados + cada negócio) ----------------
+// DRE de cada negócio em cada mês (mesma regra de calcularDRE)
+function calcularDREMesNeg(db, L) {
+    const porNeg = new Map();
+    const agrup = new Map();
+    for (let j = 0; j < L.length; j++) { const i = L[j], k = db.neg[i]; let a = agrup.get(k); if (!a) { a = []; agrup.set(k, a); } a.push(i); }
+    agrup.forEach((lin, n) => { const d = calcularDRE(db, lin); porNeg.set(n, { total: d.total, mensal: d.mensal }); });
+    return porNeg;
+}
+// Linhas da DRE (as mesmas da visão por negócio), para uma lista de colunas {x, total}
+function linhasDREGenericas(colunas, classeExtra) {
+    const cel = (v, base, destaque) => { if (Math.abs(v) < 0.005) v = 0; return '<td class="num' + classeValor(v) + (destaque ? ' fw-bold' : '') + '">' + num(v) + (base && v ? '<span class="pct-dre">' + pct(v / base) + '</span>' : '') + '</td>'; };
+    const ce = classeExtra || '';
+    const linha = (rotulo, f, classe, semPct) => '<tr class="' + (classe || '') + ' ' + ce + '"><td>' + rotulo + '</td>' + colunas.map(c => c.x ? cel(f(c.x), semPct ? 0 : c.x.fat, c.total) : '<td class="num"><span class="text-muted">—</span></td>').join('') + '</tr>';
+    const linhas = [linha('Faturamento', x => x.fat, 'nivel-0', true), linha('(−) Imposto', x => -x.imp)];
+    CAMADAS_DRE.forEach((c, k) => {
+        if (k === IDX_INV_DRE) linhas.push(linha('= Lucro operacional antes do investimento', x => lucroAntesInv(x), 'total'));
+        if (colunas.some(col => col.x && Math.abs(col.x.camadas[k]) > 0.005)) linhas.push(linha('(−) ' + c[1], x => -x.camadas[k])); });
+    linhas.push(linha('= Lucro líquido', x => x.ll, 'total'));
+    linhas.push('<tr class="' + ce + '"><td>Margem líquida</td>' + colunas.map(c => c.x ? '<td class="num' + classeValor(c.x.margem || 0) + '">' + pct(c.x.margem) + '</td>' : '<td class="num">—</td>').join('') + '</tr>');
+    return linhas;
+}
+function desenharDREMes() {
+    const db = estado.db, s = estado.dreMesAtual, d = s.d, ab = estado.dreMesAbertos;
+    const el = document.getElementById('tab-dre-mes'); if (!el) return;
+    const meses = Array.from(d.mensal.keys()).sort((a, b) => db.meses[a].localeCompare(db.meses[b]));
+    const cab = '<tr><th>Linha</th>' + meses.map(m => '<th class="num">' + esc(rotuloMes(db.meses[m])) + '</th>').join('') + '<th class="num">Total</th></tr>';
+    const nCols = meses.length + 2;
+    const out = ['<tr class="dre-bloco"><td colspan="' + nCols + '">Negócios selecionados (soma)</td></tr>'];
+    out.push(...linhasDREGenericas(meses.map(m => ({ x: d.mensal.get(m) })).concat([{ x: d.total, total: true }])));
+    const negs = Array.from(s.mn.entries()).filter(e => Math.abs(e[1].total.fat) > 0.005 || Math.abs(e[1].total.custo8) > 0.005).sort((a, b) => b[1].total.fat - a[1].total.fat);
+    if (negs.length) out.push('<tr class="dre-bloco"><td colspan="' + nCols + '">Por negócio <span class="fw-normal small">(lucro líquido do mês; clique para abrir)</span></td></tr>');
+    negs.forEach(([n, x]) => {
+        const aberto = ab.has(n);
+        out.push('<tr class="dre-neg" style="cursor:pointer" onclick="alternarDREMes(' + n + ')"><td><strong>' + (aberto ? '▾ ' : '▸ ') + esc(db.dic.neg[n]) + '</strong></td>' +
+            meses.map(m => { const v = x.mensal.get(m); return v ? '<td class="num' + classeValor(v.ll) + '">' + num(v.ll) + (v.fat ? '<span class="pct-dre">' + pct(v.ll / v.fat) + '</span>' : '') + '</td>' : '<td class="num"><span class="text-muted">—</span></td>'; }).join('') +
+            '<td class="num fw-bold' + classeValor(x.total.ll) + '">' + num(x.total.ll) + (x.total.fat ? '<span class="pct-dre">' + pct(x.total.ll / x.total.fat) + '</span>' : '') + '</td></tr>');
+        if (aberto) out.push(...linhasDREGenericas(meses.map(m => ({ x: x.mensal.get(m) || null })).concat([{ x: x.total, total: true }]), 'dre-sub'));
+    });
+    el.innerHTML = '<table class="tabela-bi tabela-dre tabela-dre-mes"><thead>' + cab + '</thead><tbody>' + out.join('') + '</tbody></table>';
+}
+function alternarDREMes(n) { const ab = estado.dreMesAbertos; if (ab.has(n)) ab.delete(n); else ab.add(n); desenharDREMes(); }
 
 // ---------------- Diagnostico de Vazamentos ----------------
 function desenharAbaVazamentos() {
@@ -4504,6 +4764,15 @@ function metricasNova(abaId, db, ef, linhas, mesesTexto) {
         listas.custo_por_setor = mapaNome();
         linhas.forEach(i => { if (db.camada[db.conta[i]] >= 0) soma(listas.custo_por_setor, db.dic.setor[db.setor[i]], db.custo[i]); });
         Array.from(d.mensal.keys()).sort((a, b) => db.meses[a].localeCompare(db.meses[b])).forEach(m => { const x = d.mensal.get(m); mensal.push({ mes: db.meses[m], faturamento: x.fat, custo: x.custo8, lucro_liquido: x.ll }); });
+    } else if (abaId === 'imp') {   // r242
+        const x = calcularImpostos(db, linhas), t = x.t;
+        ind.push({ nome: 'Impostos', v: t.imp }, { nome: 'Faturamento', v: t.fat }, { nome: 'Alíquota efetiva sobre o faturamento', v: t.aliq, tipo: 'p' },
+                 { nome: 'Contas com imposto', v: Array.from(x.conta.values()).filter(c => Math.abs(c.imp) > 0.005).length, tipo: 'i' });
+        listas.imposto_por_conta = mapaNome(); x.conta.forEach((c, k) => { if (Math.abs(c.imp) > 0.005) listas.imposto_por_conta.set(db.dic.conta[k], c.imp); });
+        listas.imposto_por_negocio = mapaNome(); x.neg.forEach((c, k) => { if (Math.abs(c.imp) > 0.005) listas.imposto_por_negocio.set(db.dic.neg[k], c.imp); });
+        listas.imposto_por_cliente = mapaNome(); x.cli.forEach((c, k) => { if (Math.abs(c.imp) > 0.005) listas.imposto_por_cliente.set(db.dic.cli[k], c.imp); });
+        listas.imposto_por_setor = mapaNome(); x.conta.forEach(c => c.filhos.forEach((st, k) => { if (Math.abs(st.imp) > 0.005) soma(listas.imposto_por_setor, db.dic.setor[k] || '(sem setor)', st.imp); }));
+        Array.from(x.mes.keys()).sort((a, b) => db.meses[a].localeCompare(db.meses[b])).forEach(m => { const c = x.mes.get(m); mensal.push({ mes: db.meses[m], faturamento: c.fat, imposto: c.imp }); });
     } else if (abaId === 'ops') {
         const o = calcularOperacoes(db, linhas);
         ind.push({ nome: 'Operações', v: o.qtd, tipo: 'i' }, { nome: 'Faturamento das operações', v: o.fat }, { nome: 'Custo direto das operações', v: o.custo },
@@ -4576,6 +4845,7 @@ function montarPacoteNova(abaDef, filtrosTxt) {
     const chavesM = atual.mensal.length ? Object.keys(atual.mensal[0]) : ['mes'];
     const focos = { ops: 'Margem direta de cada operação (cliente + loja + dia com faturamento) e o custo lançado nela',
                     dre: 'Demonstração gerencial do faturamento até o lucro líquido, por conta e por negócio',
+                    imp: 'Impostos (coluna Imposto) que incidem nas diferentes contas, por negócio, cliente e mês, e a alíquota efetiva sobre a base de cada um',
                     vaz: 'Pontos de atenção no custo: custo sem faturamento, possíveis duplicidades, quem desembolsa e meses fora do padrão' };
     const pacote = {
         tipoAba: 'nova', aba: abaDef.titulo, foco: focos[abaDef.id], filtros_aplicados: filtrosTxt,
@@ -4604,6 +4874,8 @@ function montarPacoteNova(abaDef, filtrosTxt) {
     const pontesRaw = pontesNova(abaDef.id, db, ef, L, comp, iY, iA);
     pacote.pontes = pontesParaPacote(pontesRaw, F240);
     pacote.destaques = destaquesAnalise(db, ef, meses, yoy ? comp.yoy : [], F240);
+    if (abaDef.id === 'imp') pacote.aliquotas = aliquotasParaPacote(db, ef, L, iY, F240);   // r242
+    if (abaDef.id === 'dre') Object.assign(pacote, dreVisoesParaPacote(db, L, F240));   // r243: as duas visões da DRE
     return { pacote: pacote, permitidos: perm, fatos: { meses: meses, aba: abaDef.id }, graf: graf, pontes: pontesRaw };
 }
 function graficosGenericos(a) {

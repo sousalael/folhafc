@@ -1066,7 +1066,7 @@ function diagnosticoDesempenho(cpf) {
   return { success: true, msAbrirPlanilha: msAbrir, abas: abas };
 }
 
-const VERSAO_SCRIPT = '2026-12-17-r241';
+const VERSAO_SCRIPT = '2026-12-27-r243';
 function getVersaoScript() { return { versao: VERSAO_SCRIPT }; }
 
 // Permite verificar a versao publicada ABRINDO A URL DIRETO NO NAVEGADOR,
@@ -8969,6 +8969,7 @@ function biGerarAnalise(cpf, pacote, correcao) {
     '7. Recomendações dentro de cada bloco, apenas as que decorrem diretamente de um dado apresentado, com o campo "base" citando o dado exato. No bloco operacional: verificações e controles (o que conferir, onde, em qual período). No bloco estratégico: decisões de preço, portfólio, concentração e estrutura de custo. Nada genérico. De 2 a 4 por bloco.',
     '8. Se uma comparação estiver indisponível no JSON, diga isso e não a estime.',
     '9. Se existir "dados_rateio_socios": conte quanto cada sócio recebeu, quais negócios explicam a variação de cada sócio, o efeito do rateio de contas entre negócios (sem e com rateio) e os prejuízos absorvidos por sócio. Se houver "retiradas", explique que esses lançamentos não entram como custo na divisão do lucro (por isso o lucro a dividir é maior que o lucro líquido da DRE) e mostre, para cada sócio com retirada, a parte no lucro, as retiradas e o saldo a receber.',
+    '9b. Se existirem "dre_negocios_nas_colunas" e "dre_mes_a_mes" (aba DRE Gerencial), use as duas visões: compare os negócios entre si (faturamento, imposto, custos por conta, lucro e margem) e conte a evolução mês a mês dos negócios somados e de cada negócio (melhor e pior mês, meses com prejuízo, mudança de tendência), citando os valores do JSON.',
     '10. Tom técnico, frases claras e encadeadas (causa e efeito), sem emojis, sem markdown, sem listas com hífen dentro dos parágrafos.',
     '11. Tamanho: análise completa, entre 1.400 e 2.200 palavras no total. "historia" com 2 a 4 parágrafos que resumem o período do resultado até as causas.',
     'Responda SOMENTE com JSON válido neste formato:',
