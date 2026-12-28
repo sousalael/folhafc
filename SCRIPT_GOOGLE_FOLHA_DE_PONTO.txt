@@ -213,6 +213,22 @@ function doPost(e) {
     else if (action === 'basAbrir') { result = basAbrir(data); }             // público (link único)
     else if (action === 'basVerificar') { result = basVerificar(data); }     // público (login Google)
     else if (action === 'basResponder') { result = basResponder(data); }     // público (login Google)
+    // r247: Programa de Talentos FC
+    else if (action === 'talListar') { result = talListar(data, data.cpf); }
+    else if (action === 'talCriar') { result = talCriar(data, data.cpf); }
+    else if (action === 'talAlterarStatus') { result = talAlterarStatus(data, data.cpf); }
+    else if (action === 'talSalvarConfig') { result = talSalvarConfig(data, data.cpf); }
+    else if (action === 'talResultados') { result = talResultados(data, data.cpf); }
+    else if (action === 'talGerarAnalise') { result = talGerarAnalise(data, data.cpf); }
+    else if (action === 'talSupCandidatos') { result = talSupCandidatos(data, data.cpf); }
+    else if (action === 'talSupLinkCriar') { result = talSupLinkCriar(data, data.cpf); }
+    else if (action === 'talSupLinkExcluir') { result = talSupLinkExcluir(data, data.cpf); }
+    else if (action === 'talNomes') { result = talNomes(data, data.cpf); }
+    else if (action === 'talNomesSalvar') { result = talNomesSalvar(data, data.cpf); }
+    else if (action === 'talAbrir') { result = talAbrir(data); }               // público (link da rodada)
+    else if (action === 'talResponder') { result = talResponder(data); }       // público (link da rodada)
+    else if (action === 'talSupAbrir') { result = talSupAbrir(data); }         // público (link pessoal do supervisor)
+    else if (action === 'talSupResponder') { result = talSupResponder(data); } // público (link pessoal do supervisor)
 
     // Qualquer acao nao reconhecida devolve erro EXPLICITO, em vez de um objeto
     // vazio silencioso. Se voce ver esta mensagem, o script publicado esta
@@ -1066,7 +1082,7 @@ function diagnosticoDesempenho(cpf) {
   return { success: true, msAbrirPlanilha: msAbrir, abas: abas };
 }
 
-const VERSAO_SCRIPT = '2026-12-28-r246';
+const VERSAO_SCRIPT = '2026-12-28-r247';
 function getVersaoScript() { return { versao: VERSAO_SCRIPT }; }
 
 // Permite verificar a versao publicada ABRINDO A URL DIRETO NO NAVEGADOR,
@@ -1105,7 +1121,10 @@ function doGet(e) {
     'lidListar', 'lidCandidatos', 'lidCriar', 'lidDetalhe', 'lidAlterarStatus', 'lidEnviarAcessos',   // r237
     'lidResultados', 'lidGerarAnalise', 'lidAcaoSalvar', 'lidAcaoExcluir', 'lidObterQuestionario', 'lidResponder',
     'basObterConfig', 'basSalvarConfig', 'basCandidatos', 'basCriar', 'basListar', 'basAlterarStatus',   // r238
-    'basResultados', 'basGerarAnalise', 'basAcaoSalvar', 'basAcaoExcluir', 'basAbrir', 'basVerificar', 'basResponder'
+    'basResultados', 'basGerarAnalise', 'basAcaoSalvar', 'basAcaoExcluir', 'basAbrir', 'basVerificar', 'basResponder',
+    'talListar', 'talCriar', 'talAlterarStatus', 'talSalvarConfig', 'talResultados', 'talGerarAnalise',   // r247
+    'talSupCandidatos', 'talSupLinkCriar', 'talSupLinkExcluir', 'talNomes', 'talNomesSalvar',
+    'talAbrir', 'talResponder', 'talSupAbrir', 'talSupResponder'
   ];
   return ContentService.createTextOutput(JSON.stringify({
     versao: VERSAO_SCRIPT,
@@ -2811,6 +2830,7 @@ const ACOES_PUBLICAS = [
   'getVersaoScript',
   'npsObterPesquisa',
   'npsResponder',
+  'talAbrir', 'talResponder', 'talSupAbrir', 'talSupResponder',   // r247: Programa de Talentos (links públicos)
   'diagObterQuestionario',   // r155: questionário pessoal do Diagnóstico de Prontidão (token no link)
   'diagResponder',
   'lidObterQuestionario',    // r237: questionário pessoal da Pesquisa da Coordenação (token no link)
@@ -11394,3 +11414,818 @@ function orcInterpretar(data, cpf) {
   return { error: 'Não foi possível interpretar (' + ultimoErro + ').' };
 }
 
+// =====================================================================
+// r247: PROGRAMA DE TALENTOS FC (aba Pessoas) — identificar colaboradores de base com
+// vontade, interesse e capacidade de crescer no segmento de inventários.
+// Fontes: questionário (só quem tem interesse responde; link talentos.html?r=ID),
+// avaliação do supervisor (link pessoal talentos.html?s=TOKEN, enviado pelo Diretor no WhatsApp)
+// e histórico de pagamentos do B.I. (conta PESSOAL; nomes normalizados à mão em Tal_Nomes).
+// O questionário NÃO cita funções; o nível (Apoio / Supervisor / Coordenador) só aparece para o Diretor.
+// =====================================================================
+var TAL_ABA_ROD = 'Tal_Rodadas';
+var TAL_ABA_RESP = 'Tal_Respostas';
+var TAL_ABA_SUPL = 'Tal_SupLinks';
+var TAL_ABA_SUPA = 'Tal_SupAvaliacoes';
+var TAL_ABA_NOMES = 'Tal_Nomes';
+var TAL_ABA_DIF = 'Tal_NomesDiferentes';
+var TAL_CAB_ROD = ['ID', 'Criado_em', 'Criado_por_CPF', 'Titulo', 'Status', 'Status_em', 'Config', 'Analise', 'Analise_em'];
+var TAL_CAB_RESP = ['Resp_ID', 'Rodada_ID', 'CPF', 'Nome', 'WhatsApp', 'Respondido_em', 'Respostas', 'Relato', 'LGPD'];
+var TAL_CAB_SUPL = ['Token', 'Rodada_ID', 'Sup_CPF', 'Sup_Nome', 'Candidatos', 'Criado_em', 'Respondido_em'];
+var TAL_CAB_SUPA = ['Rodada_ID', 'Token', 'Sup_CPF', 'Sup_Nome', 'Cand_CPF', 'Nao_avaliou', 'S1', 'S2', 'S3', 'S4', 'Em'];
+var TAL_CAB_NOMES = ['Chave', 'Nome_BI', 'Pessoa_ID', 'Pessoa_Nome', 'CPF', 'Status', 'Atualizado_em'];
+var TAL_CAB_DIF = ['Chave_A', 'Chave_B', 'Em'];
+
+var TAL_MAX_TEXTO = 1500;
+var TAL_CFG_PADRAO = {
+  pesos: { vontade: 40, capacidade: 30, supervisor: 20, historico: 10 },
+  limites: { apoio: 60, supervisor: 75, coordenador: 85 }
+};
+var TAL_NIVEIS = ['Base', 'Apoio', 'Supervisor', 'Coordenador'];
+
+// ---------- Questionário (texto, opções e pontuação escondida) ----------
+var TAL_ESC_FREQ = function (a, b, c) { return [[a || 'Muitas vezes', 4, '😀'], [b || 'Algumas vezes', 2, '🙂'], [c || 'Nunca', 0, '😐']]; };
+var TAL_ESC_JEITO = [['Nada a ver comigo', 1, '😐'], ['Pouco a ver', 2, '🙂'], ['Muito a ver', 3, '😀'], ['Tudo a ver comigo', 4, '🤩']];
+var TAL_DISP = [['Sim', null, '👍'], ['Às vezes', null, '🤔'], ['Não', null, '✋']];
+var TAL_BLOCOS = {
+  A: 'Vontade de crescer', B: 'Iniciativa', C: 'Disponibilidade', D: 'Situações do dia a dia', E: 'Jeito de ser', F: 'Para terminar'
+};
+var TAL_Q = [
+  { id: 'A1', b: 'A', t: 'Você gostaria de ter mais responsabilidade nos inventários, além de contar?', ops: [['Sim, muito', 4, '😀'], ['Um pouco', 2, '🙂'], ['Não, estou bem assim', 0, '😐']] },
+  { id: 'A2', b: 'A', t: 'O que você mais quer?', semPts: true, ops: [['Aprender mais', null, '📚'], ['Ajudar a organizar a equipe', null, '🤝'], ['Ganhar mais', null, '💰'], ['Ser reconhecido(a)', null, '⭐']] },
+  { id: 'A3', b: 'A', t: 'Daqui a 2 anos, você se vê trabalhando com inventário?', ops: [['Sim', 4, '😀'], ['Talvez', 2, '🤔'], ['Não', 0, '😐']] },
+  { id: 'A4', b: 'A', t: 'Você topa aprender coisas novas, mesmo que no começo seja difícil?', ops: [['Sim', 4, '😀'], ['Depende', 2, '🤔'], ['Prefiro fazer o que já sei', 0, '😐']] },
+  { id: 'A5', b: 'A', t: 'Se tiver um treinamento num dia sem inventário, você participaria?', ops: [['Sim, com certeza', 4, '😀'], ['Se der no meu horário', 2, '🤔'], ['Não', 0, '😐']] },
+  { id: 'A6', b: 'A', t: 'Você aceitaria começar aos poucos, ajudando o supervisor, antes de assumir algo maior?', ops: [['Sim', 4, '😀'], ['Talvez', 2, '🤔'], ['Não, quero logo algo maior', 1, '😐']] },
+  { id: 'B1', b: 'B', t: 'Quando você termina a sua área, o que você faz?', lista: true, ops: [['Espero mandarem', 0], ['Pergunto se posso ajudar', 2], ['Ajudo um colega', 3], ['Aviso o supervisor e pego outra área', 4]] },
+  { id: 'B2', b: 'B', t: 'Você já explicou o trabalho para alguém novo na equipe?', ops: TAL_ESC_FREQ() },
+  { id: 'B3', b: 'B', t: 'Você já avisou o supervisor sobre um problema antes de ele perceber?', ops: TAL_ESC_FREQ() },
+  { id: 'B4', b: 'B', t: 'Os colegas costumam te pedir ajuda?', ops: TAL_ESC_FREQ('Sempre', 'Às vezes', 'Quase nunca') },
+  { id: 'B5', b: 'B', t: 'Você já ficou até o fim para ajudar a fechar o inventário, mesmo com a sua parte pronta?', ops: TAL_ESC_FREQ() },
+  { id: 'C1', b: 'C', t: 'Você pode viajar para inventários em outras cidades?', semPts: true, ops: TAL_DISP },
+  { id: 'C4', b: 'C', t: 'Você pode trabalhar em fins de semana e feriados?', semPts: true, ops: TAL_DISP },
+  { id: 'D1', b: 'D', t: 'Você vê um colega contando rápido demais e errando. O que você faz?', lista: true, emb: true, comp: ['Qualidade', 'Liderança'],
+    ops: [['Não é comigo, sigo na minha área', 0], ['Falo com calma com ele e mostro como conferir', 4], ['Aviso o supervisor na hora', 2], ['Reconto a área dele sem falar nada', 1]] },
+  { id: 'D2', b: 'D', t: 'A loja pede para terminar mais cedo, mas ainda faltam setores. O que você faz?', lista: true, emb: true, comp: ['Resolução', 'Comunicação'],
+    ops: [['Conto mais rápido para dar tempo', 1], ['Aviso o supervisor e sugiro onde reforçar a equipe', 4], ['Digo para a loja que não dá', 0], ['Peço para os colegas correrem, sem avisar ninguém', 1]] },
+  { id: 'D3', b: 'D', t: 'Dois colegas começam a discutir no meio do inventário. O que você faz?', lista: true, emb: true, comp: ['Liderança'],
+    ops: [['Deixo para lá, não é problema meu', 0], ['Chamo o supervisor', 3], ['Converso com os dois com calma e levo cada um para uma área', 4], ['Fico do lado de quem está certo', 1]] },
+  { id: 'D4', b: 'D', t: 'Você percebe que errou numa contagem que já foi entregue. O que você faz?', lista: true, emb: true, comp: ['Ética', 'Qualidade'],
+    ops: [['Fico quieto(a)', 0], ['Conto para o supervisor na hora e ajudo a corrigir', 4], ['Corrijo sozinho(a) sem avisar', 1], ['Espero para ver se alguém percebe', 0]] },
+  { id: 'D5', b: 'D', t: 'Faltaram 3 pessoas e o inventário começa em 1 hora. O que você faz?', lista: true, emb: true, comp: ['Resolução'],
+    ops: [['Espero o supervisor resolver', 1], ['Ligo para colegas que conheço e aviso o supervisor', 4], ['Começo com quem tem e vejo depois', 2], ['Nada, não é comigo', 0]] },
+  { id: 'D6', b: 'D', t: 'O gerente da loja pede para contar um setor que não estava combinado. O que você faz?', lista: true, emb: true, comp: ['Comunicação', 'Ética'],
+    ops: [['Conto na hora, sem falar com ninguém', 1], ['Digo com educação que vou confirmar com o supervisor', 4], ['Digo que não vou contar', 1], ['Finjo que não ouvi', 0]] },
+  { id: 'E1', b: 'E', t: 'Gosto de deixar tudo organizado.', frase: true, traco: 'Organização', ops: TAL_ESC_JEITO },
+  { id: 'E2', b: 'E', t: 'Fico calmo(a) quando o trabalho aperta.', frase: true, traco: 'Calma sob pressão', ops: TAL_ESC_JEITO },
+  { id: 'E3', b: 'E', t: 'Gosto de ensinar o que eu sei.', frase: true, traco: 'Gosto por ensinar', ops: TAL_ESC_JEITO },
+  { id: 'E4', b: 'E', t: 'Aceito bem quando alguém me corrige.', frase: true, traco: 'Aceitar crítica', ops: TAL_ESC_JEITO },
+  { id: 'E5', b: 'E', t: 'Chego sempre no horário combinado.', frase: true, traco: 'Pontualidade', ops: TAL_ESC_JEITO },
+  { id: 'E6', b: 'E', t: 'Quando erro, eu assumo.', frase: true, traco: 'Responsabilidade', ops: TAL_ESC_JEITO }
+];
+var TAL_RELATO = 'Conte uma vez em que você ajudou a resolver um problema num inventário.';
+var TAL_COMPETENCIAS = ['Qualidade', 'Comunicação', 'Liderança', 'Ética', 'Resolução'];
+var TAL_SUP_Q = [
+  { id: 'S1', t: 'Cuida da qualidade da contagem?', ops: [['Sempre', 4], ['Quase sempre', 3], ['Às vezes', 1], ['Raramente', 0]] },
+  { id: 'S2', t: 'Os colegas respeitam e seguem quando ele(a) orienta?', ops: [['Sempre', 4], ['Quase sempre', 3], ['Às vezes', 1], ['Raramente', 0]] },
+  { id: 'S3', t: 'Tem iniciativa, sem precisar mandar?', ops: [['Sempre', 4], ['Quase sempre', 3], ['Às vezes', 1], ['Raramente', 0]] },
+  { id: 'S4', t: 'Você indicaria para mais responsabilidade?', ops: [['Sim, já está preparado(a)', 4], ['Sim, com preparo', 2], ['Ainda não', 0]] }
+];
+
+// ---------- Utilidades ----------
+function talTxt(v, n) { var s = String(v === null || v === undefined ? '' : v).replace(/\s+/g, ' ').trim().substring(0, n || 200); return /^[=+\-@]/.test(s) ? "'" + s : s; }
+function talCpfValido(c) {
+  c = String(c || '').replace(/\D/g, '');
+  if (c.length !== 11 || /^(\d)\1{10}$/.test(c)) return false;
+  var soma = 0, i, r;
+  for (i = 0; i < 9; i++) soma += Number(c[i]) * (10 - i);
+  r = (soma * 10) % 11; if (r === 10) r = 0; if (r !== Number(c[9])) return false;
+  soma = 0; for (i = 0; i < 10; i++) soma += Number(c[i]) * (11 - i);
+  r = (soma * 10) % 11; if (r === 10) r = 0; return r === Number(c[10]);
+}
+function talCfg(rod) {
+  var c = lidJsonLer(rod && rod.Config) || {};
+  var p = c.pesos || {}, l = c.limites || {}, P = TAL_CFG_PADRAO;
+  var num = function (v, d) { v = Number(v); return isFinite(v) && v >= 0 ? v : d; };
+  return {
+    pesos: { vontade: num(p.vontade, P.pesos.vontade), capacidade: num(p.capacidade, P.pesos.capacidade), supervisor: num(p.supervisor, P.pesos.supervisor), historico: num(p.historico, P.pesos.historico) },
+    limites: { apoio: num(l.apoio, P.limites.apoio), supervisor: num(l.supervisor, P.limites.supervisor), coordenador: num(l.coordenador, P.limites.coordenador) }
+  };
+}
+function talRodada(id) {
+  id = String(id || '').trim();
+  if (!/^tr[0-9a-f]{18}$/.test(id)) return null;
+  return diagLer(TAL_ABA_ROD, TAL_CAB_ROD).filter(function (c) { return c.ID === id; })[0] || null;
+}
+function talColaboradores() {
+  var dados = getColabDados(), idx = getColabIndices(), out = [];
+  for (var i = 1; i < dados.length; i++) {
+    var r = dados[i], cpf = normalizarCPF(r[idx.cpf]);
+    if (cpf.length !== 11) continue;
+    out.push({ cpf: cpf, nome: String(r[idx.nome] || '').trim(), apelido: String(r[idx.reduzido] || '').trim(), perfil: String(r[idx.perfil] || '').trim().toUpperCase() });
+  }
+  out.sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR'); });
+  return out;
+}
+
+// ---------- Normalização de nomes (comparação aproximada; quem confirma é o Diretor) ----------
+var TAL_PALAVRAS_FORA = { DA: 1, DE: 1, DO: 1, DAS: 1, DOS: 1, E: 1 };
+function talCanon(nome) {
+  var t = biFinNorm_(nome).replace(/[^A-Z ]/g, ' ').replace(/PH/g, 'F').replace(/TH/g, 'T').replace(/Y/g, 'I').replace(/W/g, 'V');
+  t = t.replace(/([A-Z])\1+/g, '$1');
+  return t.split(' ').filter(function (p) { return p && !TAL_PALAVRAS_FORA[p]; });
+}
+function talLev(a, b) {
+  if (Math.abs(a.length - b.length) > 3) return 9;
+  var m = [], i, j;
+  for (i = 0; i <= a.length; i++) { m[i] = [i]; }
+  for (j = 1; j <= b.length; j++) m[0][j] = j;
+  for (i = 1; i <= a.length; i++) for (j = 1; j <= b.length; j++) m[i][j] = Math.min(m[i - 1][j] + 1, m[i][j - 1] + 1, m[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return m[a.length][b.length];
+}
+function talParecidos(ta, tb) {
+  if (!ta.length || !tb.length) return false;
+  var ja = ta.join(' '), jb = tb.join(' ');
+  if (ja === jb) return true;
+  if (ja.length >= 8 && talLev(ja, jb) <= 2) return true;
+  if (ta[0] !== tb[0] && talLev(ta[0], tb[0]) > 1) return false;
+  if (ta.length === 1 || tb.length === 1) return false;
+  for (var i = 1; i < ta.length; i++) if (tb.indexOf(ta[i]) > 0) return true;
+  return false;
+}
+
+// ---------- Histórico do B.I. (conta PESSOAL; detalhamento = nome; setor = função) ----------
+var TAL_SETOR_SEM_INV = { SALARIO: 1, RATEIO: 1, ADIANTAMENTO: 1 };
+function talHistoricoNomes(cpf) {
+  var res = biFinanceiroDados(cpf, false);
+  if (!res || res.error) throw new Error((res && res.error) || 'Não foi possível ler os dados do B.I.');
+  var d = res.dic, meses = res.meses || [];
+  var iPes = -1;
+  (d.conta || []).forEach(function (c, i) { if (biFinNorm_(c) === 'PESSOAL') iPes = i; });
+  var porChave = {};
+  if (iPes < 0) return { nomes: porChave, meses: meses };
+  var hoje = Utilities.formatDate(new Date(), 'America/Fortaleza', 'yyyy-MM');
+  var lim6 = (function () { var p = hoje.split('-'), a = Number(p[0]), m = Number(p[1]) - 5; while (m <= 0) { m += 12; a--; } return a + '-' + (m < 10 ? '0' : '') + m; })();
+  (res.linhas || []).forEach(function (r) {
+    if (r[5] !== iPes || !(Number(r[8]) > 0)) return;
+    var nome = String(d.det[r[7]] || '').trim();
+    if (!nome) return;
+    var ch = biFinNorm_(nome), setor = String(d.setor[r[6]] || '').trim(), mes = meses[r[0]] || '';
+    var o = porChave[ch];
+    if (!o) o = porChave[ch] = { chave: ch, nome: nome, inv: {}, inv6: {}, meses: {}, setores: {}, negs: {}, clis: {} };
+    var sN = biFinNorm_(setor);
+    if (sN) o.setores[setor] = (o.setores[setor] || 0) + 1;
+    if (mes) o.meses[mes] = 1;
+    o.negs[String(d.neg[r[1]] || '')] = 1;
+    var cli = String(d.cli[r[2]] || ''), loja = String(d.loja[r[3]] || '');
+    if (cli) o.clis[cli] = 1;
+    if (TAL_SETOR_SEM_INV[sN] || (!cli && !loja)) return;
+    var k = cli + '|' + loja + '|' + mes + '|' + (r[11] || '');
+    o.inv[k] = 1;
+    if (mes >= lim6) o.inv6[k] = 1;
+  });
+  return { nomes: porChave, meses: meses };
+}
+function talResumoHist(lista) {
+  // lista: objetos de talHistoricoNomes (uma pessoa pode ter vários nomes)
+  if (!lista.length) return null;
+  var inv = {}, inv6 = {}, meses = {}, setores = {}, negs = {}, clis = {};
+  lista.forEach(function (o) {
+    Object.keys(o.inv).forEach(function (k) { inv[k] = 1; });
+    Object.keys(o.inv6).forEach(function (k) { inv6[k] = 1; });
+    Object.keys(o.meses).forEach(function (k) { meses[k] = 1; });
+    Object.keys(o.setores).forEach(function (k) { setores[k] = (setores[k] || 0) + o.setores[k]; });
+    Object.keys(o.negs).forEach(function (k) { if (k) negs[k] = 1; });
+    Object.keys(o.clis).forEach(function (k) { clis[k] = 1; });
+  });
+  var ms = Object.keys(meses).sort();
+  var nInv = Object.keys(inv).length, n6 = Object.keys(inv6).length;
+  var primeiro = ms[0] || '', ultimo = ms[ms.length - 1] || '';
+  var tempoMeses = 0;
+  if (primeiro) { var hoje = Utilities.formatDate(new Date(), 'America/Fortaleza', 'yyyy-MM').split('-'), p = primeiro.split('-'); tempoMeses = (Number(hoje[0]) - Number(p[0])) * 12 + Number(hoje[1]) - Number(p[1]) + 1; }
+  var temSetor = function (re) { return Object.keys(setores).some(function (s) { return re.test(biFinNorm_(s)); }); };
+  var nivel = temSetor(/COORDEN/) ? 3 : (temSetor(/SUPERVIS/) ? 2 : (temSetor(/APOIO/) ? 1 : 0));
+  var funcoesPts = temSetor(/SUPERVIS|COORDEN/) ? 20 : ((temSetor(/DIVERG/) || temSetor(/FRIOS/) || temSetor(/APOIO/)) ? 10 : 0);
+  var nota = Math.min(nInv / 60, 1) * 40 + Math.min(tempoMeses / 12, 1) * 20 + Math.min(n6 / 12, 1) * 20 + funcoesPts;
+  return {
+    inventarios: nInv, ultimos6: n6, primeiroMes: primeiro, ultimoMes: ultimo, mesesParceria: tempoMeses,
+    setores: Object.keys(setores).sort(function (a, b) { return setores[b] - setores[a]; }).map(function (s) { return { setor: s, vezes: setores[s] }; }),
+    negocios: Object.keys(negs).sort(), clientes: Object.keys(clis).length,
+    nivelExercido: nivel, nota: Math.round(nota), nomes: lista.map(function (o) { return o.nome; })
+  };
+}
+function talMapaNomes() {
+  var linhas = diagLer(TAL_ABA_NOMES, TAL_CAB_NOMES), porChave = {}, pessoas = {};
+  linhas.forEach(function (r) {
+    var ch = String(r.Chave || '');
+    porChave[ch] = r;
+    if (r.Status === 'PESSOA' && r.Pessoa_ID) {
+      var p = pessoas[r.Pessoa_ID] || (pessoas[r.Pessoa_ID] = { id: r.Pessoa_ID, nome: String(r.Pessoa_Nome || ''), cpf: normalizarCPF(r.CPF), chaves: [] });
+      p.chaves.push(ch);
+      if (!p.cpf && r.CPF) p.cpf = normalizarCPF(r.CPF);
+    }
+  });
+  return { linhas: linhas, porChave: porChave, pessoas: pessoas };
+}
+function talHistDoCpf(cpf, mapa, hist) {
+  var lista = [];
+  Object.keys(mapa.pessoas).forEach(function (id) {
+    var p = mapa.pessoas[id];
+    if (p.cpf && p.cpf === cpf) p.chaves.forEach(function (ch) { if (hist.nomes[ch]) lista.push(hist.nomes[ch]); });
+  });
+  return talResumoHist(lista);
+}
+
+// ---------- Cálculo da nota de um candidato (puro) ----------
+function talCalcular(resp, sups, hist, cfg) {
+  var porId = {}; TAL_Q.forEach(function (q) { porId[q.id] = q; });
+  var pts = function (id) { var q = porId[id], v = resp[id]; return (q && v !== null && v !== undefined && q.ops[v]) ? q.ops[v][1] : null; };
+  var somaBloco = function (b) {
+    var s = 0, mx = 0;
+    TAL_Q.forEach(function (q) { if (q.b !== b || q.semPts) return; var p = pts(q.id); if (p === null) return; s += p; mx += 4; });
+    return { s: s, mx: mx };
+  };
+  var A = somaBloco('A'), B = somaBloco('B'), D = somaBloco('D');
+  var vontade = (A.mx + B.mx) ? (A.s + B.s) / (A.mx + B.mx) * 100 : 0;
+  var eS = 0, eN = 0;
+  TAL_Q.forEach(function (q) { if (q.b !== 'E') return; var p = pts(q.id); if (p === null) return; eS += p - 1; eN += 3; });
+  var dPct = D.mx ? D.s / D.mx * 100 : 0, ePct = eN ? eS / eN * 100 : 0;
+  var capacidade = dPct * 0.7 + ePct * 0.3;
+  var comp = {};
+  TAL_COMPETENCIAS.forEach(function (c) { comp[c] = { s: 0, n: 0 }; });
+  TAL_Q.forEach(function (q) { if (q.b !== 'D') return; var p = pts(q.id); if (p === null) return; (q.comp || []).forEach(function (c) { comp[c].s += p; comp[c].n += 4; }); });
+  var competencias = TAL_COMPETENCIAS.map(function (c) { return { nome: c, nota: comp[c].n ? Math.round(comp[c].s / comp[c].n * 100) : null }; });
+  var tracos = TAL_Q.filter(function (q) { return q.b === 'E'; }).map(function (q) { var p = pts(q.id); return { nome: q.traco, nota: p === null ? null : Math.round((p - 1) / 3 * 100) }; });
+  // Supervisor: média das avaliações válidas
+  var validas = (sups || []).filter(function (s) { return !s.na; });
+  var supNota = null, s4 = [];
+  if (validas.length) {
+    var tot = 0;
+    validas.forEach(function (s) { var x = 0; for (var i = 0; i < 4; i++) x += Number(s.s[i]) || 0; tot += x / 16 * 100; s4.push(Number(s.s[3])); });
+    supNota = tot / validas.length;
+  }
+  var histNota = hist ? hist.nota : 0;
+  var P = cfg.pesos, somaP = P.vontade + P.capacidade + P.historico + (supNota === null ? 0 : P.supervisor);
+  var nota = somaP ? (vontade * P.vontade + capacidade * P.capacidade + histNota * P.historico + (supNota === null ? 0 : supNota * P.supervisor)) / somaP : 0;
+  var disp = { viajar: resp.C1 === null || resp.C1 === undefined ? null : ['Sim', 'Às vezes', 'Não'][resp.C1], fimDeSemana: resp.C4 === null || resp.C4 === undefined ? null : ['Sim', 'Às vezes', 'Não'][resp.C4] };
+  var motivacao = (resp.A2 !== null && resp.A2 !== undefined && porId.A2.ops[resp.A2]) ? porId.A2.ops[resp.A2][0] : '';
+  var R = { vontade: Math.round(vontade), capacidade: Math.round(capacidade), supervisor: supNota === null ? null : Math.round(supNota), historico: Math.round(histNota),
+            nota: Math.round(nota), competencias: competencias, tracos: tracos, situacoes: Math.round(dPct), jeito: Math.round(ePct), disponibilidade: disp, motivacao: motivacao,
+            avaliacoesSup: validas.length, supIndicaJa: s4.some(function (v) { return v === 4; }), supIndica: s4.some(function (v) { return v >= 2; }), supNaoIndica: s4.length > 0 && s4.every(function (v) { return v === 0; }) };
+  // Nível indicado (um degrau por vez a partir da função mais alta já exercida no B.I.)
+  var L = cfg.limites, inv = hist ? hist.inventarios : 0, exerc = hist ? hist.nivelExercido : 0;
+  var travas = {
+    1: disp.fimDeSemana !== 'Não',
+    2: disp.viajar !== 'Não' && disp.fimDeSemana !== 'Não',
+    3: disp.viajar === 'Sim' && disp.fimDeSemana !== 'Não'
+  };
+  var criterio = {
+    1: R.nota >= L.apoio && R.vontade >= 60,
+    2: R.nota >= L.supervisor && R.capacidade >= 70 && (exerc >= 1 || inv >= 40),
+    3: R.nota >= L.coordenador && exerc >= 2
+  };
+  var pronto = {
+    1: R.nota >= L.apoio + 10 && inv >= 10 && R.supIndica,
+    2: exerc >= 1 && R.supIndicaJa,
+    3: R.supIndicaJa && R.capacidade >= 85
+  };
+  var nivel = 0, bloqueadoPor = '';
+  for (var n = Math.min(3, exerc + 1); n >= 1; n--) {
+    if (!criterio[n]) continue;
+    if (!travas[n]) { if (!bloqueadoPor) bloqueadoPor = TAL_NIVEIS[n]; continue; }
+    nivel = n; break;
+  }
+  R.nivel = nivel; R.nivelNome = nivel ? TAL_NIVEIS[nivel] : 'Ainda não';
+  R.prontidao = nivel ? (pronto[nivel] && R.avaliacoesSup > 0 ? 'Pronto agora' : 'Em até 6 meses') : 'Ainda não';
+  R.nivelExercido = TAL_NIVEIS[exerc];
+  R.bloqueadoPor = bloqueadoPor;
+  R.potencial = Math.round((R.vontade * P.vontade + R.capacidade * P.capacidade) / Math.max(1, P.vontade + P.capacidade));
+  var faixa = function (v, a, b) { return v >= b ? 2 : (v >= a ? 1 : 0); };
+  R.mapa = { y: faixa(R.potencial, 50, 75), x: faixa(R.historico, 34, 67) };
+  // O que falta (quando ainda não)
+  var falta = [];
+  if (!nivel) {
+    if (R.nota < L.apoio) falta.push('nota abaixo de ' + L.apoio);
+    if (R.vontade < 60) falta.push('vontade abaixo de 60');
+    if (!travas[1]) falta.push('sem disponibilidade para fins de semana');
+  }
+  R.falta = falta;
+  // Alertas
+  var al = [];
+  if (R.vontade >= 80 && inv < 10) al.push('Vontade muito alta e só ' + inv + ' inventário(s) no histórico.');
+  if (R.historico >= 70 && R.vontade < 50) al.push('Histórico forte, mas pouca vontade de assumir mais responsabilidade.');
+  if (bloqueadoPor) al.push('Tem perfil de ' + bloqueadoPor + ', mas a disponibilidade impede (viajar: ' + (disp.viajar || '—') + '; fins de semana: ' + (disp.fimDeSemana || '—') + ').');
+  if (!R.avaliacoesSup) al.push('Ainda sem avaliação de supervisor.');
+  if (R.supNaoIndica) al.push('Supervisor(es) não indicam para mais responsabilidade.');
+  if (R.supervisor !== null && Math.abs(R.supervisor - R.capacidade) >= 30) al.push('A nota do supervisor (' + R.supervisor + ') destoa da capacidade no questionário (' + R.capacidade + ').');
+  if (!hist) al.push('Sem histórico vinculado: abra "Normalizar nomes".');
+  R.alertas = al;
+  return R;
+}
+
+// ---------- Rodadas ----------
+function talListar(dados, cpf) {
+  try {
+    diagExigirDiretor(cpf);
+    var resps = diagLer(TAL_ABA_RESP, TAL_CAB_RESP);
+    var lista = diagLer(TAL_ABA_ROD, TAL_CAB_ROD).map(function (c) {
+      return { id: c.ID, titulo: c.Titulo, status: c.Status, criadoEm: diagDataBR(c.Criado_em), criadoTs: lidTs(c.Criado_em),
+               respostas: resps.filter(function (r) { return r.Rodada_ID === c.ID; }).length };
+    });
+    lista.sort(function (a, b) { return b.criadoTs - a.criadoTs; });
+    return { ok: true, rodadas: lista };
+  } catch (e) { return { ok: false, erro: e.message }; }
+}
+function talCriar(dados, cpf) {
+  var lock = LockService.getScriptLock();
+  try {
+    diagExigirDiretor(cpf);
+    var d = diagDados(dados);
+    var titulo = String(d.titulo || '').trim().substring(0, 150);
+    if (!titulo) return { ok: false, erro: 'Informe um nome para a rodada.' };
+    lock.waitLock(15000);
+    var id = 'tr' + Utilities.getUuid().replace(/-/g, '').substring(0, 18);
+    var agora = new Date();
+    diagAba(TAL_ABA_ROD, TAL_CAB_ROD).appendRow([id, agora, normalizarCPF(cpf), titulo, 'ABERTO', agora, lidJsonGravar(TAL_CFG_PADRAO), '', '']);
+    return { ok: true, id: id };
+  } catch (e) { return { ok: false, erro: e.message }; }
+  finally { try { lock.releaseLock(); } catch (e2) {} }
+}
+function talAlterarStatus(dados, cpf) {
+  try {
+    diagExigirDiretor(cpf);
+    var d = diagDados(dados), rod = talRodada(d.id);
+    if (!rod) return { ok: false, erro: 'Rodada não encontrada.' };
+    var st = d.status === 'ENCERRADO' ? 'ENCERRADO' : 'ABERTO';
+    diagAba(TAL_ABA_ROD, TAL_CAB_ROD).getRange(rod.linha, 5, 1, 2).setValues([[st, new Date()]]);
+    return { ok: true, status: st };
+  } catch (e) { return { ok: false, erro: e.message }; }
+}
+function talSalvarConfig(dados, cpf) {
+  try {
+    diagExigirDiretor(cpf);
+    var d = diagDados(dados), rod = talRodada(d.id);
+    if (!rod) return { ok: false, erro: 'Rodada não encontrada.' };
+    var c = talCfg({ Config: lidJsonGravar(d.config || {}) });
+    var soma = c.pesos.vontade + c.pesos.capacidade + c.pesos.supervisor + c.pesos.historico;
+    if (soma <= 0) return { ok: false, erro: 'Os pesos precisam somar mais que zero.' };
+    ['apoio', 'supervisor', 'coordenador'].forEach(function (k) { c.limites[k] = Math.min(100, c.limites[k]); });
+    diagAba(TAL_ABA_ROD, TAL_CAB_ROD).getRange(rod.linha, 7).setValue(lidJsonGravar(c));
+    return { ok: true, config: c };
+  } catch (e) { return { ok: false, erro: e.message }; }
+}
+
+// ---------- PÚBLICO: questionário do candidato ----------
+function talAbrir(dados) {
+  try {
+    var d = diagDados(dados), rod = talRodada(d.r);
+    if (!rod) return { ok: false, erro: 'Link inválido. Peça um novo link para a Formula Code.' };
+    if (rod.Status !== 'ABERTO') return { ok: false, encerrado: true, erro: 'Este questionário já foi encerrado. Obrigado pelo interesse!' };
+    return { ok: true, titulo: rod.Titulo, blocos: TAL_BLOCOS, relato: TAL_RELATO, maxTexto: TAL_MAX_TEXTO,
+             perguntas: TAL_Q.map(function (q) { return { id: q.id, b: q.b, t: q.t, lista: !!q.lista, emb: !!q.emb, frase: !!q.frase, ops: q.ops.map(function (o) { return [o[0], o[2] || '']; }) }; }) };
+  } catch (e) { Logger.log('talAbrir: ' + e.message); return { ok: false, erro: 'Não foi possível abrir agora. Tente de novo daqui a pouco.' }; }
+}
+function talResponder(dados) {
+  var lock = LockService.getScriptLock();
+  try {
+    var d = diagDados(dados), rod = talRodada(d.r);
+    if (!rod) return { ok: false, erro: 'Link inválido.' };
+    if (rod.Status !== 'ABERTO') return { ok: false, encerrado: true, erro: 'Este questionário já foi encerrado. Obrigado pelo interesse!' };
+    var nome = talTxt(d.nome, 120), cpfC = String(d.cpf || '').replace(/\D/g, ''), whats = String(d.whatsapp || '').replace(/\D/g, '');
+    if (nome.split(' ').filter(String).length < 2) return { ok: false, erro: 'Escreva o seu nome completo.' };
+    if (!talCpfValido(cpfC)) return { ok: false, erro: 'O CPF não está certo. Confira os números.' };
+    if (whats.length < 10 || whats.length > 13) return { ok: false, erro: 'O WhatsApp não está certo. Coloque com o DDD.' };
+    if (d.lgpd !== true) return { ok: false, erro: 'Marque a caixa de aceite para continuar.' };
+    var r = d.respostas || {}, limpo = {};
+    for (var i = 0; i < TAL_Q.length; i++) {
+      var q = TAL_Q[i], v = parseInt(r[q.id], 10);
+      if (isNaN(v) || v < 0 || v >= q.ops.length) return { ok: false, erro: 'Responda todas as perguntas antes de enviar.' };
+      limpo[q.id] = v;
+    }
+    var relato = talTxt(d.relato, TAL_MAX_TEXTO);
+    lock.waitLock(20000);
+    var ja = diagLer(TAL_ABA_RESP, TAL_CAB_RESP).some(function (x) { return x.Rodada_ID === rod.ID && normalizarCPF(x.CPF) === cpfC; });
+    if (ja) return { ok: false, jaRespondeu: true, erro: 'Este CPF já respondeu. Obrigado!' };
+    diagAba(TAL_ABA_RESP, TAL_CAB_RESP).appendRow([diagNovoId('tq', 14), rod.ID, "'" + cpfC, nome, "'" + whats, new Date(), lidJsonGravar(limpo), relato, 'Aceito em ' + Utilities.formatDate(new Date(), 'America/Fortaleza', 'dd/MM/yyyy HH:mm:ss')]);
+    return { ok: true };
+  } catch (e) { Logger.log('talResponder: ' + e.message); return { ok: false, erro: 'Não foi possível enviar agora. Tente de novo daqui a pouco.' }; }
+  finally { try { lock.releaseLock(); } catch (e2) {} }
+}
+
+// ---------- Links dos supervisores (o Diretor manda no WhatsApp) ----------
+function talCandidatosDaRodada(id) {
+  return diagLer(TAL_ABA_RESP, TAL_CAB_RESP).filter(function (x) { return x.Rodada_ID === id; })
+    .map(function (x) { return { cpf: normalizarCPF(x.CPF), nome: String(x.Nome || '') }; })
+    .sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR'); });
+}
+function talSupCandidatos(dados, cpf) {
+  try {
+    diagExigirDiretor(cpf);
+    var d = diagDados(dados);
+    var sups = talColaboradores().filter(function (c) { return c.perfil === 'SUPERVISOR' || c.perfil === 'DIRETOR'; });
+    var links = diagLer(TAL_ABA_SUPL, TAL_CAB_SUPL).filter(function (x) { return x.Rodada_ID === d.id; }).map(function (l) {
+      var lista = lidJsonLer(l.Candidatos);
+      return { token: l.Token, supNome: l.Sup_Nome, candidatos: Array.isArray(lista) ? lista.length : 'todos', criadoEm: diagDataBR(l.Criado_em), respondidoEm: l.Respondido_em ? diagDataBR(l.Respondido_em) : '' };
+    });
+    return { ok: true, supervisores: sups, candidatos: talCandidatosDaRodada(d.id), links: links };
+  } catch (e) { return { ok: false, erro: e.message }; }
+}
+function talSupLinkCriar(dados, cpf) {
+  var lock = LockService.getScriptLock();
+  try {
+    diagExigirDiretor(cpf);
+    var d = diagDados(dados), rod = talRodada(d.id);
+    if (!rod) return { ok: false, erro: 'Rodada não encontrada.' };
+    var supCpf = normalizarCPF(d.supCpf);
+    var sup = talColaboradores().filter(function (c) { return c.cpf === supCpf; })[0];
+    if (!sup) return { ok: false, erro: 'Escolha o supervisor.' };
+    var cands = talCandidatosDaRodada(rod.ID).map(function (c) { return c.cpf; });
+    var escolhidos = Array.isArray(d.candidatos) && d.candidatos.length ? d.candidatos.map(normalizarCPF).filter(function (c) { return cands.indexOf(c) > -1; }) : [];
+    lock.waitLock(15000);
+    var token = diagNovoId('', 32);
+    diagAba(TAL_ABA_SUPL, TAL_CAB_SUPL).appendRow([token, rod.ID, "'" + sup.cpf, sup.apelido || sup.nome, escolhidos.length ? lidJsonGravar(escolhidos) : 'TODOS', new Date(), '']);
+    return { ok: true, token: token, supNome: sup.apelido || sup.nome };
+  } catch (e) { return { ok: false, erro: e.message }; }
+  finally { try { lock.releaseLock(); } catch (e2) {} }
+}
+function talSupLinkExcluir(dados, cpf) {
+  var lock = LockService.getScriptLock();
+  try {
+    diagExigirDiretor(cpf);
+    var d = diagDados(dados);
+    lock.waitLock(15000);
+    var l = diagLer(TAL_ABA_SUPL, TAL_CAB_SUPL).filter(function (x) { return x.Token === d.token; })[0];
+    if (!l) return { ok: false, erro: 'Link não encontrado.' };
+    diagAba(TAL_ABA_SUPL, TAL_CAB_SUPL).deleteRow(l.linha);
+    return { ok: true };
+  } catch (e) { return { ok: false, erro: e.message }; }
+  finally { try { lock.releaseLock(); } catch (e2) {} }
+}
+function talSupLinkPublico(token) {
+  var t = String(token || '').trim();
+  if (!/^[0-9a-f]{32}$/.test(t)) return null;
+  return diagLer(TAL_ABA_SUPL, TAL_CAB_SUPL).filter(function (x) { return x.Token === t; })[0] || null;
+}
+function talSupCandsDoLink(l) {
+  var todos = talCandidatosDaRodada(l.Rodada_ID);
+  var esc = lidJsonLer(l.Candidatos);
+  var supCpf = normalizarCPF(l.Sup_CPF);
+  return todos.filter(function (c) { return c.cpf !== supCpf && (!Array.isArray(esc) || esc.indexOf(c.cpf) > -1); });
+}
+function talSupAbrir(dados) {
+  try {
+    var d = diagDados(dados), l = talSupLinkPublico(d.s);
+    if (!l) return { ok: false, erro: 'Link inválido. Peça um novo link para a Formula Code.' };
+    var rod = talRodada(l.Rodada_ID);
+    if (!rod || rod.Status !== 'ABERTO') return { ok: false, encerrado: true, erro: 'Esta avaliação já foi encerrada. Obrigado!' };
+    var ant = {};
+    diagLer(TAL_ABA_SUPA, TAL_CAB_SUPA).filter(function (a) { return a.Token === l.Token; }).forEach(function (a) {
+      ant[normalizarCPF(a.Cand_CPF)] = { na: a.Nao_avaliou === 'SIM', s: [a.S1, a.S2, a.S3, a.S4].map(function (v, k) { return v === '' ? null : talSupPtsParaIdx(k, Number(v)); }) };
+    });
+    return { ok: true, titulo: rod.Titulo, supervisor: l.Sup_Nome, perguntas: TAL_SUP_Q.map(function (q) { return { id: q.id, t: q.t, ops: q.ops.map(function (o) { return o[0]; }) }; }),
+             candidatos: talSupCandsDoLink(l).map(function (c) { return { cpf: c.cpf, nome: c.nome, anterior: ant[c.cpf] || null }; }),
+             respondidoEm: l.Respondido_em ? diagDataBR(l.Respondido_em) : '' };
+  } catch (e) { Logger.log('talSupAbrir: ' + e.message); return { ok: false, erro: 'Não foi possível abrir agora. Tente de novo daqui a pouco.' }; }
+}
+function talSupResponder(dados) {
+  var lock = LockService.getScriptLock();
+  try {
+    var d = diagDados(dados), l = talSupLinkPublico(d.s);
+    if (!l) return { ok: false, erro: 'Link inválido.' };
+    var rod = talRodada(l.Rodada_ID);
+    if (!rod || rod.Status !== 'ABERTO') return { ok: false, encerrado: true, erro: 'Esta avaliação já foi encerrada. Obrigado!' };
+    var cands = talSupCandsDoLink(l).map(function (c) { return c.cpf; });
+    var avals = Array.isArray(d.avaliacoes) ? d.avaliacoes : [];
+    var linhas = [], agora = new Date();
+    for (var i = 0; i < avals.length; i++) {
+      var a = avals[i] || {}, c = normalizarCPF(a.cpf);
+      if (cands.indexOf(c) < 0) continue;
+      if (a.na === true) { linhas.push([rod.ID, l.Token, "'" + normalizarCPF(l.Sup_CPF), l.Sup_Nome, "'" + c, 'SIM', '', '', '', '', agora]); continue; }
+      var s = Array.isArray(a.s) ? a.s : [], ok = true, vals = [];
+      for (var k = 0; k < 4; k++) { var v = parseInt(s[k], 10); if (isNaN(v) || v < 0 || v >= TAL_SUP_Q[k].ops.length) { ok = false; break; } vals.push(TAL_SUP_Q[k].ops[v][1]); }
+      if (!ok) return { ok: false, erro: 'Responda as 4 perguntas de cada pessoa ou marque "não trabalhei o suficiente".' };
+      linhas.push([rod.ID, l.Token, "'" + normalizarCPF(l.Sup_CPF), l.Sup_Nome, "'" + c, 'NAO'].concat(vals, [agora]));
+    }
+    if (!linhas.length) return { ok: false, erro: 'Nenhuma avaliação para enviar.' };
+    lock.waitLock(20000);
+    var aba = diagAba(TAL_ABA_SUPA, TAL_CAB_SUPA);
+    // Reenvio substitui as respostas anteriores deste link
+    var velhas = diagLer(TAL_ABA_SUPA, TAL_CAB_SUPA).filter(function (x) { return x.Token === l.Token; }).map(function (x) { return x.linha; }).sort(function (a, b) { return b - a; });
+    velhas.forEach(function (ln) { aba.deleteRow(ln); });
+    aba.getRange(aba.getLastRow() + 1, 1, linhas.length, TAL_CAB_SUPA.length).setValues(linhas);
+    diagAba(TAL_ABA_SUPL, TAL_CAB_SUPL).getRange(l.linha, 7).setValue(agora);
+    return { ok: true, avaliados: linhas.length };
+  } catch (e) { Logger.log('talSupResponder: ' + e.message); return { ok: false, erro: 'Não foi possível enviar agora. Tente de novo daqui a pouco.' }; }
+  finally { try { lock.releaseLock(); } catch (e2) {} }
+}
+// Converte os pontos gravados (0..4) de volta para a posição da opção (para reabrir o formulário)
+function talSupPtsParaIdx(k, pts) { var o = TAL_SUP_Q[k].ops; for (var i = 0; i < o.length; i++) if (o[i][1] === pts) return i; return null; }
+
+// ---------- Resultados ----------
+function talMontar(id, cpf) {
+  var rod = talRodada(id);
+  if (!rod) throw new Error('Rodada não encontrada.');
+  var cfg = talCfg(rod);
+  var resps = diagLer(TAL_ABA_RESP, TAL_CAB_RESP).filter(function (x) { return x.Rodada_ID === id; });
+  var avals = diagLer(TAL_ABA_SUPA, TAL_CAB_SUPA).filter(function (x) { return x.Rodada_ID === id; });
+  var links = diagLer(TAL_ABA_SUPL, TAL_CAB_SUPL).filter(function (x) { return x.Rodada_ID === id; });
+  var colabs = {}; talColaboradores().forEach(function (c) { colabs[c.cpf] = c; });
+  var hist = null, erroHist = '';
+  try { hist = talHistoricoNomes(cpf); } catch (eH) { erroHist = eH.message; }
+  var mapa = talMapaNomes();
+  var cands = resps.map(function (x) {
+    var c = normalizarCPF(x.CPF), r = lidJsonLer(x.Respostas) || {};
+    var sups = avals.filter(function (a) { return normalizarCPF(a.Cand_CPF) === c; }).map(function (a) {
+      return { sup: String(a.Sup_Nome || ''), na: a.Nao_avaliou === 'SIM', s: [a.S1, a.S2, a.S3, a.S4].map(Number) };
+    });
+    var h = hist ? talHistDoCpf(c, mapa, hist) : null;
+    var calc = talCalcular(r, sups, h, cfg);
+    if (!colabs[c]) calc.alertas.push('CPF não está no cadastro de Colaboradores.');
+    return {
+      cpf: c, nome: String(x.Nome || ''), whatsapp: String(x.WhatsApp || ''), respondidoEm: diagDataBR(x.Respondido_em), relato: String(x.Relato || ''),
+      noCadastro: !!colabs[c], respostas: r, supervisores: sups, historico: h, calc: calc
+    };
+  });
+  cands.sort(function (a, b) { return b.calc.nota - a.calc.nota; });
+  return {
+    rod: rod, cfg: cfg, candidatos: cands, erroHistorico: erroHist,
+    links: links.map(function (l) {
+      var lista = lidJsonLer(l.Candidatos);
+      return { token: l.Token, supNome: l.Sup_Nome, candidatos: Array.isArray(lista) ? lista.length : 'todos', criadoEm: diagDataBR(l.Criado_em), respondidoEm: l.Respondido_em ? diagDataBR(l.Respondido_em) : '' };
+    })
+  };
+}
+function talResultados(dados, cpf) {
+  try {
+    diagExigirDiretor(cpf);
+    var d = diagDados(dados), m = talMontar(d.id, cpf);
+    return {
+      ok: true, rodada: { id: m.rod.ID, titulo: m.rod.Titulo, status: m.rod.Status, criadoEm: diagDataBR(m.rod.Criado_em) },
+      config: m.cfg, candidatos: m.candidatos, links: m.links, erroHistorico: m.erroHistorico,
+      analise: lidJsonLer(m.rod.Analise), analiseEm: diagDataBR(m.rod.Analise_em),
+      definicoes: { perguntas: TAL_Q.map(function (q) { return { id: q.id, b: q.b, t: q.t, ops: q.ops.map(function (o) { return [o[0], o[1]]; }) }; }), blocos: TAL_BLOCOS, relato: TAL_RELATO, supPerguntas: TAL_SUP_Q }
+    };
+  } catch (e) { return { ok: false, erro: e.message }; }
+}
+
+// ---------- Tela "Normalizar nomes" ----------
+function talNomes(dados, cpf) {
+  try {
+    diagExigirDiretor(cpf);
+    var hist = talHistoricoNomes(cpf), mapa = talMapaNomes();
+    var difs = {};
+    diagLer(TAL_ABA_DIF, TAL_CAB_DIF).forEach(function (r) { difs[r.Chave_A + '|' + r.Chave_B] = 1; difs[r.Chave_B + '|' + r.Chave_A] = 1; });
+    var nomes = Object.keys(hist.nomes).map(function (ch) {
+      var o = hist.nomes[ch], ms = Object.keys(o.meses).sort(), reg = mapa.porChave[ch];
+      return { chave: ch, nome: o.nome, inventarios: Object.keys(o.inv).length, primeiro: ms[0] || '', ultimo: ms[ms.length - 1] || '',
+               setores: Object.keys(o.setores).sort(function (a, b) { return o.setores[b] - o.setores[a]; }).slice(0, 4),
+               status: reg ? reg.Status : '', pessoaId: reg ? String(reg.Pessoa_ID || '') : '' };
+    });
+    var canon = {}; nomes.forEach(function (n) { canon[n.chave] = talCanon(n.nome); });
+    var livres = nomes.filter(function (n) { return !n.status; });
+    // Grupos de nomes livres parecidos (união)
+    var pai = {}; livres.forEach(function (n) { pai[n.chave] = n.chave; });
+    var raiz = function (k) { while (pai[k] !== k) { pai[k] = pai[pai[k]]; k = pai[k]; } return k; };
+    for (var i = 0; i < livres.length; i++) for (var j = i + 1; j < livres.length; j++) {
+      var a = livres[i].chave, b = livres[j].chave;
+      if (difs[a + '|' + b]) continue;
+      if (talParecidos(canon[a], canon[b])) pai[raiz(a)] = raiz(b);
+    }
+    var gruposMap = {};
+    livres.forEach(function (n) { var r = raiz(n.chave); (gruposMap[r] = gruposMap[r] || []).push(n); });
+    var colabs = talColaboradores();
+    var canonColab = colabs.map(function (c) { return talCanon(c.nome); });
+    var sugereCpf = function (lista) {
+      for (var x = 0; x < lista.length; x++) for (var y = 0; y < colabs.length; y++) if (talParecidos(canon[lista[x].chave], canonColab[y])) return colabs[y].cpf;
+      return '';
+    };
+    // Pessoa já existente parecida (para nomes livres)
+    var pessoasLista = Object.keys(mapa.pessoas).map(function (pid) { return mapa.pessoas[pid]; });
+    var sugerePessoa = function (n) {
+      for (var p = 0; p < pessoasLista.length; p++) {
+        var P = pessoasLista[p];
+        if (talParecidos(canon[n.chave] || talCanon(n.nome), talCanon(P.nome))) return P.id;
+        for (var q = 0; q < P.chaves.length; q++) if (canon[P.chaves[q]] && talParecidos(canon[n.chave], canon[P.chaves[q]])) return P.id;
+      }
+      return '';
+    };
+    var grupos = [], soltos = [];
+    Object.keys(gruposMap).forEach(function (r) {
+      var g = gruposMap[r].sort(function (a, b) { return b.inventarios - a.inventarios; });
+      if (g.length > 1) grupos.push({ nomes: g, sugestaoCpf: sugereCpf(g), sugestaoPessoa: sugerePessoa(g[0]) });
+      else soltos.push({ nome: g[0], sugestaoCpf: sugereCpf(g), sugestaoPessoa: sugerePessoa(g[0]) });
+    });
+    grupos.sort(function (a, b) { return b.nomes[0].inventarios - a.nomes[0].inventarios; });
+    soltos.sort(function (a, b) { return b.nome.inventarios - a.nome.inventarios; });
+    var invPorChave = {}; nomes.forEach(function (n) { invPorChave[n.chave] = n.inventarios; });
+    var pessoas = pessoasLista.map(function (P) {
+      return { id: P.id, nome: P.nome, cpf: P.cpf, nomes: P.chaves.map(function (ch) { return (hist.nomes[ch] && hist.nomes[ch].nome) || (mapa.porChave[ch] && mapa.porChave[ch].Nome_BI) || ch; }),
+               chaves: P.chaves, inventarios: P.chaves.reduce(function (s, ch) { return s + (invPorChave[ch] || 0); }, 0) };
+    }).sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR'); });
+    var ignorados = nomes.filter(function (n) { return n.status === 'IGNORAR'; });
+    // Candidatos (de todas as rodadas) sem histórico vinculado
+    var cpfsComPessoa = {}; pessoasLista.forEach(function (P) { if (P.cpf) cpfsComPessoa[P.cpf] = 1; });
+    var semVinc = {};
+    diagLer(TAL_ABA_RESP, TAL_CAB_RESP).forEach(function (x) {
+      var c = normalizarCPF(x.CPF); if (cpfsComPessoa[c] || semVinc[c]) return;
+      var tc = talCanon(x.Nome), sug = nomes.filter(function (n) { return n.status !== 'IGNORAR' && talParecidos(tc, canon[n.chave]); }).slice(0, 6).map(function (n) { return n.chave; });
+      semVinc[c] = { cpf: c, nome: String(x.Nome || ''), sugestoes: sug };
+    });
+    return { ok: true, total: nomes.length, vinculados: nomes.filter(function (n) { return n.status === 'PESSOA'; }).length,
+             grupos: grupos, soltos: soltos, pessoas: pessoas, ignorados: ignorados, nomes: nomes,
+             colaboradores: colabs.map(function (c) { return { cpf: c.cpf, nome: c.nome }; }),
+             candidatosSemVinculo: Object.keys(semVinc).map(function (k) { return semVinc[k]; }) };
+  } catch (e) { return { ok: false, erro: e.message }; }
+}
+function talNomesSalvar(dados, cpf) {
+  // acao: 'juntar' (chaves -> pessoa nova ou existente), 'ignorar', 'desvincular', 'diferentes', 'pessoa' (renomear/CPF)
+  var lock = LockService.getScriptLock();
+  try {
+    diagExigirDiretor(cpf);
+    var d = diagDados(dados), acao = d.acao;
+    var chaves = (Array.isArray(d.chaves) ? d.chaves : []).map(function (c) { return biFinNorm_(c); }).filter(String);
+    lock.waitLock(20000);
+    var aba = diagAba(TAL_ABA_NOMES, TAL_CAB_NOMES), mapa = talMapaNomes(), agora = new Date();
+    var nomesBI = d.nomesBI || {};
+    var gravar = function (ch, pid, pnome, pcpf, status) {
+      var linha = [ch, talTxt(nomesBI[ch] || ch, 150), pid, talTxt(pnome, 150), pcpf ? "'" + pcpf : '', status, agora];
+      var reg = mapa.porChave[ch];
+      if (reg) aba.getRange(reg.linha, 1, 1, linha.length).setValues([linha]);
+      else aba.appendRow(linha);
+    };
+    if (acao === 'juntar') {
+      if (!chaves.length) return { ok: false, erro: 'Marque pelo menos um nome.' };
+      var pid = String(d.pessoaId || ''), P = pid ? mapa.pessoas[pid] : null;
+      var pcpf = d.cpf ? normalizarCPF(d.cpf) : (P ? P.cpf : '');
+      if (pcpf && pcpf.length !== 11) return { ok: false, erro: 'CPF inválido.' };
+      var pnome = talTxt(d.pessoaNome || (P && P.nome) || '', 150);
+      if (!pnome) return { ok: false, erro: 'Informe o nome da pessoa.' };
+      if (pcpf) {   // um CPF pertence a uma pessoa só
+        var outra = Object.keys(mapa.pessoas).filter(function (k) { return k !== pid && mapa.pessoas[k].cpf === pcpf; })[0];
+        if (outra) { pid = outra; P = mapa.pessoas[outra]; }
+      }
+      if (!pid) pid = diagNovoId('tp', 10);
+      chaves.forEach(function (ch) { gravar(ch, pid, pnome, pcpf, 'PESSOA'); });
+      if (P) P.chaves.forEach(function (ch) { if (chaves.indexOf(ch) < 0) gravar(ch, pid, pnome, pcpf, 'PESSOA'); });
+      return { ok: true, pessoaId: pid };
+    }
+    if (acao === 'pessoa') {
+      var Pp = mapa.pessoas[String(d.pessoaId || '')];
+      if (!Pp) return { ok: false, erro: 'Pessoa não encontrada.' };
+      var nc = d.cpf ? normalizarCPF(d.cpf) : '';
+      if (nc && nc.length !== 11) return { ok: false, erro: 'CPF inválido.' };
+      Pp.chaves.forEach(function (ch) { gravar(ch, Pp.id, talTxt(d.pessoaNome || Pp.nome, 150), nc, 'PESSOA'); });
+      return { ok: true };
+    }
+    if (acao === 'ignorar') { chaves.forEach(function (ch) { gravar(ch, '', '', '', 'IGNORAR'); }); return { ok: true }; }
+    if (acao === 'desvincular') {
+      var lns = chaves.map(function (ch) { return mapa.porChave[ch] ? mapa.porChave[ch].linha : 0; }).filter(Boolean).sort(function (a, b) { return b - a; });
+      lns.forEach(function (ln) { aba.deleteRow(ln); });
+      return { ok: true };
+    }
+    if (acao === 'diferentes') {
+      var abaD = diagAba(TAL_ABA_DIF, TAL_CAB_DIF), novos = [];
+      for (var i = 0; i < chaves.length; i++) for (var j = i + 1; j < chaves.length; j++) novos.push([chaves[i], chaves[j], agora]);
+      if (novos.length) abaD.getRange(abaD.getLastRow() + 1, 1, novos.length, 3).setValues(novos);
+      return { ok: true };
+    }
+    return { ok: false, erro: 'Ação desconhecida.' };
+  } catch (e) { return { ok: false, erro: e.message }; }
+  finally { try { lock.releaseLock(); } catch (e2) {} }
+}
+
+// ---------- Análise com IA (grupo + parecer e plano por pessoa) ----------
+var TAL_IA_FERRAMENTA = {
+  name: 'registrar_analise_talentos',
+  description: 'Registra a análise do Programa de Talentos: história da rodada, leitura operacional, leitura estratégica, parecer e plano por pessoa e recomendações.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      historia: { type: 'array', items: { type: 'string' }, description: '2 a 3 parágrafos: quantos responderam, como se distribuem e onde está a força e a fraqueza do grupo.' },
+      desempenho_operacional: { type: 'array', items: { type: 'string' }, description: 'Parágrafos: quem pode assumir já, em quais negócios há candidatos e onde faltam.' },
+      leitura_estrategica: { type: 'array', items: { type: 'string' }, description: 'Parágrafos: se o grupo dá conta de formar Apoios e Supervisores, competências a treinar em grupo e riscos (poucos nomes, regiões sem sucessor).' },
+      pessoas: { type: 'array', items: { type: 'object', properties: {
+        nome: { type: 'string' }, parecer: { type: 'string', description: '2 a 4 frases com base só nos números.' },
+        plano: { type: 'array', items: { type: 'string' }, description: '2 a 3 ações de desenvolvimento.' } }, required: ['nome', 'parecer', 'plano'] } },
+      recomendacoes: { type: 'array', items: { type: 'object', properties: { acao: { type: 'string' }, base: { type: 'string' } }, required: ['acao', 'base'] } }
+    },
+    required: ['historia', 'desempenho_operacional', 'leitura_estrategica', 'pessoas', 'recomendacoes']
+  }
+};
+function talNormalizarAnalise(an) {
+  if (!an || typeof an !== 'object') throw diagErroIA('FORMATO', 'análise vazia');
+  var txt = function (x) { return String(x === null || x === undefined ? '' : x).trim(); };
+  var lst = function (l) { return (Array.isArray(l) ? l : [l]).map(txt).filter(String); };
+  var out = {
+    historia: lst(an.historia), operacional: lst(an.desempenho_operacional), estrategica: lst(an.leitura_estrategica),
+    pessoas: (Array.isArray(an.pessoas) ? an.pessoas : []).filter(function (p) { return p && txt(p.nome); }).map(function (p) { return { nome: txt(p.nome), parecer: txt(p.parecer), plano: lst(p.plano).slice(0, 4) }; }),
+    recomendacoes: (Array.isArray(an.recomendacoes) ? an.recomendacoes : []).filter(function (r) { return r && txt(r.acao); }).map(function (r) { return { acao: txt(r.acao), base: txt(r.base) }; })
+  };
+  if (!out.historia.length) throw diagErroIA('FORMATO', 'história vazia');
+  return out;
+}
+function talChamarIA_(prompt, sistema) {
+  var apiKey = PropertiesService.getScriptProperties().getProperty('CLAUDE_API_KEY');
+  if (!apiKey) throw diagErroIA('SEM_CHAVE');
+  var ultimoErro = null;
+  for (var tentativa = 1; tentativa <= LID_IA_TENTATIVAS; tentativa++) {
+    try {
+      var resp = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
+        method: 'post', contentType: 'application/json',
+        headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+        payload: JSON.stringify({ model: LID_IA_MODELO, max_tokens: 12000, system: sistema,
+          tools: [TAL_IA_FERRAMENTA], tool_choice: { type: 'tool', name: TAL_IA_FERRAMENTA.name }, messages: [{ role: 'user', content: prompt }] }),
+        muteHttpExceptions: true
+      });
+      var status = resp.getResponseCode(), json = {};
+      try { json = JSON.parse(resp.getContentText()); } catch (eJ) { json = {}; }
+      if (status !== 200 || json.error) {
+        var tipo = (json.error && json.error.type) || '', msg = (json.error && json.error.message) || ('HTTP ' + status);
+        if (status === 401 || tipo === 'authentication_error') throw diagErroIA('AUTENTICACAO', msg);
+        if (/credit|balance|billing/i.test(msg)) throw diagErroIA('CREDITO', msg);
+        if (status === 529 || tipo === 'overloaded_error' || status >= 500) throw diagErroIA('SOBRECARGA', msg);
+        if (status === 429 || tipo === 'rate_limit_error') throw diagErroIA('LIMITE', msg);
+        throw diagErroIA('OUTRO', msg);
+      }
+      if (json.stop_reason === 'max_tokens') throw diagErroIA('INCOMPLETA');
+      var bloco = (json.content || []).filter(function (c) { return c.type === 'tool_use' && c.name === TAL_IA_FERRAMENTA.name; })[0];
+      if (!bloco || !bloco.input) throw diagErroIA('FORMATO', 'sem bloco tool_use');
+      return talNormalizarAnalise(bloco.input);
+    } catch (e) {
+      if (!e.codigoIA) e = diagErroIA('CONEXAO', e.message);
+      ultimoErro = e;
+      if (['SEM_CHAVE', 'AUTENTICACAO', 'CREDITO', 'INCOMPLETA'].indexOf(e.codigoIA) > -1) break;
+      if (tentativa < LID_IA_TENTATIVAS) Utilities.sleep(2500 * tentativa);
+    }
+  }
+  throw ultimoErro;
+}
+function talPacote(m) {
+  var porNivel = { 'Coordenador': 0, 'Supervisor': 0, 'Apoio': 0, 'Ainda não': 0 }, porPront = { 'Pronto agora': 0, 'Em até 6 meses': 0, 'Ainda não': 0 };
+  var compMedia = {}; TAL_COMPETENCIAS.forEach(function (c) { compMedia[c] = { s: 0, n: 0 }; });
+  var negs = {};
+  m.candidatos.forEach(function (c) {
+    porNivel[c.calc.nivelNome] = (porNivel[c.calc.nivelNome] || 0) + 1; porPront[c.calc.prontidao]++;
+    c.calc.competencias.forEach(function (x) { if (x.nota !== null) { compMedia[x.nome].s += x.nota; compMedia[x.nome].n++; } });
+    (c.historico ? c.historico.negocios : []).forEach(function (n) { (negs[n] = negs[n] || []).push(c.nome); });
+  });
+  return {
+    rodada: m.rod.Titulo, respondentes: m.candidatos.length, pesos: m.cfg.pesos, limites_de_nota: m.cfg.limites,
+    regras: 'Nota geral 0 a 100 = vontade, capacidade, supervisor e histórico com os pesos acima (sem avaliação de supervisor, os outros pesos são reajustados). Nível indicado sobe um degrau por vez a partir da função mais alta já exercida no histórico (Base → Apoio → Supervisor → Coordenador). O questionário não cita funções para o candidato.',
+    por_nivel_indicado: porNivel, por_prontidao: porPront,
+    media_das_competencias_nas_situacoes: TAL_COMPETENCIAS.map(function (c) { return { competencia: c, media: compMedia[c].n ? Math.round(compMedia[c].s / compMedia[c].n) : null }; }),
+    candidatos_por_negocio_no_historico: Object.keys(negs).map(function (n) { return { negocio: n, candidatos: negs[n].length }; }).sort(function (a, b) { return b.candidatos - a.candidatos; }),
+    candidatos: m.candidatos.map(function (c) {
+      var k = c.calc, h = c.historico;
+      return { nome: c.nome, nota: k.nota, vontade: k.vontade, capacidade: k.capacidade, supervisor: k.supervisor === null ? 'sem avaliação' : k.supervisor, historico: k.historico,
+               nivel_indicado: k.nivelNome, prontidao: k.prontidao, funcao_mais_alta_ja_exercida: k.nivelExercido,
+               competencias: k.competencias, jeito_de_ser: k.tracos, disponibilidade: k.disponibilidade, o_que_motiva: k.motivacao,
+               historico_detalhe: h ? { inventarios: h.inventarios, ultimos_6_meses: h.ultimos6, meses_de_parceria: h.mesesParceria, funcoes: h.setores.slice(0, 5), negocios: h.negocios } : 'sem histórico vinculado',
+               avaliacoes_de_supervisor: c.supervisores.filter(function (s) { return !s.na; }).length,
+               alertas: k.alertas, o_que_falta: k.falta, relato: c.relato ? c.relato.substring(0, 400) : '' };
+    })
+  };
+}
+function talAnaliseAutomatica(m) {
+  var pk = talPacote(m);
+  var nomes = function (f) { return m.candidatos.filter(f).map(function (c) { return c.nome; }); };
+  var prontos = nomes(function (c) { return c.calc.prontidao === 'Pronto agora'; });
+  var seis = nomes(function (c) { return c.calc.prontidao === 'Em até 6 meses'; });
+  var comps = pk.media_das_competencias_nas_situacoes.filter(function (c) { return c.media !== null; }).sort(function (a, b) { return a.media - b.media; });
+  return {
+    origem: 'automatica',
+    historia: [pk.respondentes + ' pessoa(s) responderam ao questionário da rodada ' + pk.rodada + '. Prontos agora: ' + (prontos.length ? prontos.join(', ') : 'ninguém') +
+               '. Em até 6 meses: ' + (seis.length ? seis.join(', ') : 'ninguém') + '.'],
+    operacional: ['Por nível indicado: ' + Object.keys(pk.por_nivel_indicado).map(function (k) { return k + ' ' + pk.por_nivel_indicado[k]; }).join(' · ') + '.',
+                  pk.candidatos_por_negocio_no_historico.length ? 'Candidatos por negócio no histórico: ' + pk.candidatos_por_negocio_no_historico.map(function (n) { return n.negocio + ' (' + n.candidatos + ')'; }).join(', ') + '.' : 'Nenhum candidato com histórico vinculado ainda.'],
+    estrategica: comps.length ? ['Competência mais fraca do grupo nas situações: ' + comps[0].competencia + ' (média ' + comps[0].media + '). Mais forte: ' + comps[comps.length - 1].competencia + ' (média ' + comps[comps.length - 1].media + ').'] : [],
+    pessoas: m.candidatos.map(function (c) {
+      var k = c.calc;
+      return { nome: c.nome, parecer: 'Nota ' + k.nota + ' (vontade ' + k.vontade + ', capacidade ' + k.capacidade + ', supervisor ' + (k.supervisor === null ? 'sem avaliação' : k.supervisor) + ', histórico ' + k.historico + '). Indicação: ' + k.nivelNome + (k.nivel ? ' · ' + k.prontidao : '') + '.' + (k.alertas.length ? ' ' + k.alertas.join(' ') : ''),
+               plano: [] };
+    }),
+    recomendacoes: []
+  };
+}
+function talGerarAnalise(dados, cpf) {
+  try {
+    diagExigirDiretor(cpf);
+    var d = diagDados(dados), m = talMontar(d.id, cpf);
+    if (!m.candidatos.length) return { ok: false, erro: 'Ainda não há respostas nesta rodada.' };
+    var sistema = [
+      'Você é um recrutador de RH sênior da Formula Code (serviços de inventário em redes de varejo).',
+      'Os colaboradores trabalham em sistema de colaboração (não são CLT): não fale em promoção, carreira ou cargo; fale em assumir mais responsabilidades nas operações.',
+      'Analise os candidatos do Programa de Talentos usando SOMENTE os dados do JSON. Não invente fatos, causas, nomes, números ou situações. Use os números como estão.',
+      'Para cada candidato escreva um parecer curto (2 a 4 frases) e um plano de desenvolvimento com 2 ou 3 ações práticas de campo (acompanhar um supervisor, conduzir uma divergência com acompanhamento, rever a disponibilidade etc.), ligadas aos números e alertas da pessoa.',
+      'Na leitura do grupo, diga quem pode assumir já, onde faltam candidatos, quais competências precisam de treinamento em grupo e os riscos que os números mostram.',
+      'Recomendações só com base nos dados, com o campo "base" citando o dado. Tom profissional e respeitoso, português do Brasil, sem markdown, sem emojis.'
+    ].join('\n');
+    var an, origem = 'ia', aviso = '';
+    try { an = talChamarIA_('Dados (JSON):\n' + JSON.stringify(talPacote(m)), sistema); }
+    catch (eIA) { an = talAnaliseAutomatica(m); origem = 'automatica'; aviso = 'A IA não respondeu (' + diagMotivoIA(eIA) + ') Foi gerada a análise automática.'; }
+    an.origem = origem;
+    var s = lidJsonGravar(an);
+    if (!s) { an.pessoas = an.pessoas.map(function (p) { return { nome: p.nome, parecer: p.parecer.substring(0, 300), plano: p.plano.slice(0, 2) }; }); s = lidJsonGravar(an); }
+    if (s) diagAba(TAL_ABA_ROD, TAL_CAB_ROD).getRange(m.rod.linha, 8, 1, 2).setValues([[s, new Date()]]);
+    return { ok: true, analise: an, aviso: aviso, analiseEm: diagDataBR(new Date()) };
+  } catch (e) { return { ok: false, erro: e.message }; }
+}

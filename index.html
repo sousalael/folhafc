@@ -889,6 +889,7 @@
             <li class="nav-item"><button type="button" class="nav-link fw-bold" id="pes-subbtn-aval" onclick="pesSubAba('aval')">🔒 Avaliação interna da equipe</button></li>
             <li class="nav-item"><button type="button" class="nav-link fw-bold" id="pes-subbtn-lid" onclick="pesSubAba('lid')">🧑‍💼 Pesquisa da Coordenação</button></li>
             <li class="nav-item"><button type="button" class="nav-link fw-bold" id="pes-subbtn-bas" onclick="pesSubAba('bas')">👥 Pesquisa da Base</button></li>
+            <li class="nav-item"><button type="button" class="nav-link fw-bold" id="pes-subbtn-tal" onclick="pesSubAba('tal')">🌱 Talentos</button></li>
         </ul>
         <div id="pes-sub-diag">
 
@@ -1125,6 +1126,53 @@
             </div>
 
             <div id="bas-vazio" class="hidden text-center text-muted py-4 border rounded bg-light">Nenhuma pesquisa criada ainda. Toque em ➕ Nova pesquisa para começar.</div>
+        </div>
+
+        <!-- r247: PROGRAMA DE TALENTOS FC -->
+        <div id="pes-sub-tal" class="hidden">
+            <h6 class="fw-bold text-primary mb-1">🌱 Programa de Talentos</h6>
+            <div class="small text-muted mb-3">Identifica, entre os colaboradores de base, quem tem <strong>vontade, interesse e capacidade</strong> de assumir mais responsabilidades nas operações. Só responde quem tem interesse (link no WhatsApp). A nota junta o questionário, a avaliação do supervisor (link pessoal que você manda) e o histórico do B.I. O questionário não cita funções: o nível indicado (Apoio, Supervisor ou Coordenador) só aparece aqui.</div>
+
+            <label class="form-label fw-bold text-primary mb-1 small">Rodada:</label>
+            <div class="d-flex gap-2 mb-2">
+                <select id="tal-sel" class="form-select" onchange="talCarregarDetalhe()"><option value="">Carregando...</option></select>
+                <button class="btn btn-outline-secondary fw-bold" type="button" title="Atualizar" onclick="talCarregarLista(document.getElementById('tal-sel').value)">🔄</button>
+            </div>
+            <button class="btn btn-outline-primary w-100 py-2 fw-bold mb-3" type="button" onclick="talAbrirNovo()">➕ Nova rodada</button>
+            <div id="tal-novo" class="hidden border rounded p-3 mb-3 bg-light shadow-sm">
+                <label class="form-label fw-bold text-primary mb-1 small" for="tal-novo-titulo">Nome da rodada:</label>
+                <input type="text" id="tal-novo-titulo" class="form-control form-control-sm mb-3" maxlength="150">
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-primary w-100 fw-bold" id="tal-btn-criar" onclick="talCriar()">✅ Criar rodada</button>
+                    <button type="button" class="btn btn-outline-secondary w-100 fw-bold" onclick="document.getElementById('tal-novo').classList.add('hidden')">Cancelar</button>
+                </div>
+            </div>
+
+            <div id="tal-detalhe" class="hidden">
+                <div class="d-flex align-items-center flex-wrap gap-2 mb-2">
+                    <span class="fw-bold text-primary" id="tal-det-titulo"></span>
+                    <span class="badge" id="tal-det-status"></span>
+                    <span class="small text-muted ms-auto" id="tal-det-info"></span>
+                </div>
+                <label class="form-label small fw-bold text-primary mb-1" for="tal-link">Link do questionário (para os colaboradores):</label>
+                <div class="input-group input-group-sm mb-2">
+                    <input type="text" class="form-control" id="tal-link" readonly>
+                    <button type="button" class="btn btn-outline-secondary fw-bold" onclick="talCopiarTexto(document.getElementById('tal-link').value)">📋 Copiar</button>
+                </div>
+                <button type="button" class="btn w-100 py-2 fw-bold mb-2 text-white" style="background:#25D366" onclick="talWhatsApp()">💬 Enviar no WhatsApp</button>
+                <div class="row g-2 mb-2">
+                    <div class="col-6 col-md-3"><button type="button" class="btn btn-primary w-100 fw-bold" onclick="talPainel('res')">📊 Resultados</button></div>
+                    <div class="col-6 col-md-3"><button type="button" class="btn btn-outline-primary w-100 fw-bold" onclick="talPainel('sup')">👔 Links dos supervisores</button></div>
+                    <div class="col-6 col-md-3"><button type="button" class="btn btn-outline-primary w-100 fw-bold" onclick="talPainel('nomes')">🧩 Normalizar nomes</button></div>
+                    <div class="col-6 col-md-3"><button type="button" class="btn btn-outline-primary w-100 fw-bold" onclick="talPainel('cfg')">⚙ Pesos e limites</button></div>
+                </div>
+                <button type="button" class="btn btn-outline-secondary w-100 py-2 fw-bold mb-3" id="tal-btn-status" onclick="talAlternarStatus()">🔒 Encerrar respostas</button>
+                <div id="tal-res" class="hidden"></div>
+                <div id="tal-sup" class="hidden"></div>
+                <div id="tal-nomes" class="hidden"></div>
+                <div id="tal-cfg" class="hidden"></div>
+            </div>
+            <div id="tal-vazio" class="hidden text-center text-muted py-4 border rounded bg-light">Nenhuma rodada criada ainda. Toque em ➕ Nova rodada para começar.</div>
         </div>
 
         </div>
@@ -5146,7 +5194,7 @@
     // Indicador de versao do script: elimina a duvida sobre se o
     // Apps Script publicado e realmente a versao mais recente.
     // ============================================================
-    const VERSAO_ESPERADA = '2026-12-28-r246';
+    const VERSAO_ESPERADA = '2026-12-28-r247';
 
     // r172: logo após uma publicação, o site (GitHub Pages, ~1 min) fica pronto antes do
     // servidor (robô do Apps Script, ~3 min). Se o servidor ainda está numa versão ANTERIOR,
@@ -5338,14 +5386,431 @@
 <!-- Bloco isolado: só funções com prefixo "pes". Não altera nenhuma função existente. -->
 <script>
     // r200: sub-abas da aba Pessoas
+    // =====================================================================
+    // r247: PROGRAMA DE TALENTOS FC — rodadas, resultados, links dos supervisores e normalização de nomes
+    // =====================================================================
+    let talLista = [], talAtualId = '', talRes = null, talNomesDados = null, talSupDados = null, talFicha = '', talFiltro = { nivel: '', pront: '' }, talBusca = { soltos: '', pessoas: '' };
+    function talMsg(res, padrao) { return (res && (res.erro || res.error)) || padrao; }
+    function talLinkRodada(id) { return basUrlBase() + 'talentos.html?r=' + id; }
+    function talLinkSup(t) { return basUrlBase() + 'talentos.html?s=' + t; }
+    function talCor(v) { return v === null || v === undefined ? '#9aa8b6' : (v >= 75 ? '#3a8000' : (v >= 60 ? '#0a3a68' : (v >= 45 ? '#E8872B' : '#c0392b'))); }
+    function talBarra(v) { return v === null || v === undefined ? '<span class="text-muted">—</span>' : '<span class="tal-num">' + v + '</span><span class="tal-barra"><i style="width:' + Math.max(0, Math.min(100, v)) + '%;background:' + talCor(v) + '"></i></span>'; }
+    function talSeloNivel(c) {
+        const k = c.calc, cl = k.nivel === 3 ? 'tal-n3' : (k.nivel === 2 ? 'tal-n2' : (k.nivel === 1 ? 'tal-n1' : 'tal-n0'));
+        return '<span class="tal-nivel ' + cl + '">' + escaparHtml(k.nivel ? k.nivelNome + ' · ' + k.prontidao.toLowerCase() : 'Ainda não') + '</span>';
+    }
+    function talMesBR(m) { const x = String(m || '').match(/^(\d{4})-(\d{2})$/); return x ? x[2] + '/' + x[1] : (m || '—'); }
+    function talCopiarTexto(t) { if (navigator.clipboard) navigator.clipboard.writeText(t).then(() => alert('✅ Link copiado.')).catch(() => prompt('Copie o link:', t)); else prompt('Copie o link:', t); }
+    function talPainel(qual) {
+        ['res', 'nomes', 'sup', 'cfg'].forEach(p => document.getElementById('tal-' + p).classList.toggle('hidden', p !== qual));
+        if (qual === 'res') talCarregarResultados();
+        if (qual === 'nomes') talCarregarNomes();
+        if (qual === 'sup') talCarregarSup();
+        if (qual === 'cfg') talCarregarCfg();
+    }
+
+    // ---------------- Rodadas ----------------
+    async function talCarregarLista(manterId) {
+        const sel = document.getElementById('tal-sel');
+        sel.innerHTML = '<option value="">Carregando...</option>';
+        try {
+            const res = await chamarApi({ action: 'talListar' });
+            if (!res.ok) throw new Error(talMsg(res, 'Não foi possível listar as rodadas.'));
+            talLista = res.rodadas || [];
+            document.getElementById('tal-vazio').classList.toggle('hidden', talLista.length > 0);
+            if (!talLista.length) { sel.innerHTML = '<option value="">Nenhuma rodada</option>'; document.getElementById('tal-detalhe').classList.add('hidden'); return; }
+            sel.innerHTML = talLista.map(d => '<option value="' + escaparHtml(d.id) + '">' + escaparHtml(d.titulo + ' — ' + d.respostas + ' resp.' + (d.status !== 'ABERTO' ? ' (encerrada)' : '')) + '</option>').join('');
+            sel.value = (manterId && talLista.some(d => d.id === manterId)) ? manterId : talLista[0].id;
+            talCarregarDetalhe();
+        } catch (e) { sel.innerHTML = '<option value="">Erro ao carregar</option>'; alert('⚠️ ' + e.message); }
+    }
+    function talCarregarDetalhe() {
+        const id = document.getElementById('tal-sel').value, d = talLista.find(x => x.id === id);
+        ['res', 'nomes', 'sup', 'cfg'].forEach(p => document.getElementById('tal-' + p).classList.add('hidden'));
+        talRes = null; talSupDados = null; talFicha = '';
+        if (!d) { document.getElementById('tal-detalhe').classList.add('hidden'); return; }
+        talAtualId = id;
+        document.getElementById('tal-detalhe').classList.remove('hidden');
+        document.getElementById('tal-det-titulo').textContent = d.titulo;
+        const st = document.getElementById('tal-det-status');
+        st.textContent = d.status === 'ABERTO' ? 'Recebendo respostas' : 'Encerrada';
+        st.className = 'badge ' + (d.status === 'ABERTO' ? 'bg-success' : 'bg-secondary');
+        document.getElementById('tal-det-info').textContent = d.respostas + ' respostas · criada em ' + d.criadoEm;
+        document.getElementById('tal-link').value = talLinkRodada(id);
+        document.getElementById('tal-btn-status').textContent = d.status === 'ABERTO' ? '🔒 Encerrar respostas' : '🔓 Reabrir respostas';
+    }
+    function talWhatsApp() {
+        const msg = 'Olá! 👋 Quer *crescer com a Formula Code* e assumir mais responsabilidades nas operações?\n\n' +
+            'Se você tem interesse, responda este questionário (uns 10 minutos):\n' + document.getElementById('tal-link').value +
+            '\n\nÉ só para quem tem interesse. Responda com sinceridade: não existe resposta certa ou errada. 💚';
+        window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
+    }
+    async function talAlternarStatus() {
+        const d = talLista.find(x => x.id === talAtualId); if (!d) return;
+        const novo = d.status === 'ABERTO' ? 'ENCERRADO' : 'ABERTO';
+        if (!confirm(novo === 'ENCERRADO' ? 'Encerrar as respostas? O questionário e os links dos supervisores deixam de aceitar respostas (dá para reabrir depois).' : 'Reabrir as respostas?')) return;
+        try {
+            const res = await chamarApi({ action: 'talAlterarStatus', id: d.id, status: novo });
+            if (!res.ok) throw new Error(talMsg(res, 'Não foi possível alterar.'));
+            await talCarregarLista(d.id);
+        } catch (e) { alert('⚠️ ' + e.message); }
+    }
+    function talAbrirNovo() {
+        const h = new Date();
+        document.getElementById('tal-novo-titulo').value = 'Talentos ' + h.getFullYear() + '-' + (h.getMonth() < 6 ? '1' : '2');
+        document.getElementById('tal-novo').classList.remove('hidden');
+    }
+    async function talCriar() {
+        const titulo = document.getElementById('tal-novo-titulo').value.trim();
+        if (!titulo) return alert('Informe o nome da rodada.');
+        const btn = document.getElementById('tal-btn-criar'); btn.disabled = true; btn.textContent = '⏳ Criando...';
+        try {
+            const res = await chamarApi({ action: 'talCriar', titulo: titulo });
+            if (!res.ok) throw new Error(talMsg(res, 'Não foi possível criar.'));
+            document.getElementById('tal-novo').classList.add('hidden');
+            await talCarregarLista(res.id);
+            alert('✅ Rodada criada.\n\nAgora toque em 💬 Enviar no WhatsApp para mandar o link aos colaboradores.');
+        } catch (e) { alert('⚠️ ' + e.message); }
+        finally { btn.disabled = false; btn.textContent = '✅ Criar rodada'; }
+    }
+
+    // ---------------- Pesos e limites ----------------
+    async function talCarregarCfg() {
+        const box = document.getElementById('tal-cfg');
+        box.innerHTML = '<div class="text-center text-muted small py-3">Carregando...</div>';
+        if (!talRes || talRes.rodada.id !== talAtualId) {
+            const res = await chamarApi({ action: 'talResultados', id: talAtualId });
+            if (!res.ok) { box.innerHTML = '<div class="text-danger small p-2">' + escaparHtml(talMsg(res, 'Erro ao carregar.')) + '</div>'; return; }
+            talRes = res;
+        }
+        const c = talRes.config, campo = (id, rot, v, dica) => '<div class="col-6 col-md-3"><label class="form-label small fw-bold mb-1" for="' + id + '">' + rot + '</label><input type="number" min="0" max="100" class="form-control form-control-sm" id="' + id + '" value="' + v + '">' + (dica ? '<div class="small text-muted">' + dica + '</div>' : '') + '</div>';
+        box.innerHTML = '<div class="border rounded p-3 bg-light"><div class="fw-bold text-primary mb-2">Pesos da nota geral</div><div class="row g-2 mb-3">' +
+            campo('tal-p-v', 'Vontade', c.pesos.vontade) + campo('tal-p-c', 'Capacidade', c.pesos.capacidade) + campo('tal-p-s', 'Supervisor', c.pesos.supervisor) + campo('tal-p-h', 'Histórico', c.pesos.historico) + '</div>' +
+            '<div class="fw-bold text-primary mb-2">Nota mínima para indicar cada nível</div><div class="row g-2 mb-2">' +
+            campo('tal-l-a', 'Apoio', c.limites.apoio, '+ vontade ≥ 60') + campo('tal-l-s', 'Supervisor', c.limites.supervisor, '+ capacidade ≥ 70') + campo('tal-l-c', 'Coordenador', c.limites.coordenador, '+ já foi supervisor') + '</div>' +
+            '<div class="small text-muted mb-2">Os pesos não precisam somar 100: o sistema faz a proporção. Sem avaliação de supervisor, os outros pesos são reajustados.</div>' +
+            '<button type="button" class="btn btn-primary btn-sm fw-bold w-100" onclick="talSalvarCfg()">💾 Salvar e recalcular</button></div>';
+    }
+    async function talSalvarCfg() {
+        const n = id => Number(document.getElementById(id).value);
+        const cfg = { pesos: { vontade: n('tal-p-v'), capacidade: n('tal-p-c'), supervisor: n('tal-p-s'), historico: n('tal-p-h') }, limites: { apoio: n('tal-l-a'), supervisor: n('tal-l-s'), coordenador: n('tal-l-c') } };
+        try {
+            const res = await chamarApi({ action: 'talSalvarConfig', id: talAtualId, config: cfg });
+            if (!res.ok) throw new Error(talMsg(res, 'Não foi possível salvar.'));
+            talRes = null; alert('✅ Pesos e limites salvos.'); talPainel('res');
+        } catch (e) { alert('⚠️ ' + e.message); }
+    }
+
+    // ---------------- Resultados ----------------
+    async function talCarregarResultados() {
+        const box = document.getElementById('tal-res');
+        box.innerHTML = '<div class="text-center text-muted small py-4">⏳ Calculando (lendo o histórico do B.I.)...</div>';
+        try {
+            const res = await chamarApi({ action: 'talResultados', id: talAtualId });
+            if (!res.ok) throw new Error(talMsg(res, 'Não foi possível carregar os resultados.'));
+            talRes = res; talRender();
+        } catch (e) { box.innerHTML = '<div class="text-danger small p-2">' + escaparHtml(e.message) + '</div>'; }
+    }
+    function talCandsFiltrados() {
+        return (talRes.candidatos || []).filter(c => (!talFiltro.nivel || c.calc.nivelNome === talFiltro.nivel) && (!talFiltro.pront || c.calc.prontidao === talFiltro.pront));
+    }
+    function talRender() {
+        const R = talRes, C = R.candidatos || [], box = document.getElementById('tal-res');
+        if (!C.length) { box.innerHTML = '<div class="text-center text-muted py-4 border rounded bg-light">Ainda não há respostas nesta rodada. Envie o link no WhatsApp.</div>'; return; }
+        const cont = f => C.filter(f).length;
+        const kpis = '<div class="row g-2 mb-3">' + [
+            [C.length, 'Responderam'], [cont(c => c.calc.prontidao === 'Pronto agora'), 'Pronto agora'], [cont(c => c.calc.prontidao === 'Em até 6 meses'), 'Em até 6 meses'],
+            [cont(c => c.calc.prontidao === 'Ainda não'), 'Ainda não'], [cont(c => !c.calc.avaliacoesSup), 'Aguardando supervisor'], [cont(c => !c.historico), 'Sem histórico vinculado']
+        ].map(k => '<div class="col-4 col-md-2"><div class="lid-kpi"><div class="v">' + k[0] + '</div><div class="r">' + k[1] + '</div></div></div>').join('') + '</div>';
+        const avisoHist = R.erroHistorico ? '<div class="alert alert-warning small py-2">Não foi possível ler o histórico do B.I.: ' + escaparHtml(R.erroHistorico) + '</div>' : '';
+        const P = R.config.pesos;
+        const filtros = '<div class="d-flex flex-wrap gap-2 mb-2 align-items-center"><select class="form-select form-select-sm" style="max-width:190px" onchange="talFiltro.nivel=this.value;talRender()">' +
+            ['', 'Coordenador', 'Supervisor', 'Apoio', 'Ainda não'].map(v => '<option value="' + v + '"' + (talFiltro.nivel === v ? ' selected' : '') + '>' + (v || 'Todos os níveis') + '</option>').join('') + '</select>' +
+            '<select class="form-select form-select-sm" style="max-width:190px" onchange="talFiltro.pront=this.value;talRender()">' +
+            ['', 'Pronto agora', 'Em até 6 meses', 'Ainda não'].map(v => '<option value="' + v + '"' + (talFiltro.pront === v ? ' selected' : '') + '>' + (v || 'Toda prontidão') + '</option>').join('') + '</select>' +
+            '<span class="small text-muted ms-auto">Pesos: vontade ' + P.vontade + ' · capacidade ' + P.capacidade + ' · supervisor ' + P.supervisor + ' · histórico ' + P.historico + '</span></div>';
+        const linhas = talCandsFiltrados().map(c => {
+            const k = c.calc, h = c.historico, ab = talFicha === c.cpf;
+            return '<tr class="tal-linha' + (ab ? ' table-active' : '') + '" style="cursor:pointer" onclick="talAbrirFicha(\'' + c.cpf + '\')"><td><strong>' + escaparHtml(c.nome) + '</strong><br><span class="small text-muted">' +
+                (h ? h.inventarios + ' inv. · desde ' + talMesBR(h.primeiroMes) : 'sem histórico vinculado') + '</span></td><td class="text-center fw-bold" style="font-size:1.05rem;color:' + talCor(k.nota) + '">' + k.nota + '</td>' +
+                '<td>' + talBarra(k.vontade) + '</td><td>' + talBarra(k.capacidade) + '</td><td>' + talBarra(k.supervisor) + '</td><td>' + talBarra(k.historico) + '</td><td>' + talSeloNivel(c) + '</td></tr>' +
+                (ab ? '<tr><td colspan="7" class="p-0">' + talHtmlFicha(c) + '</td></tr>' : '');
+        }).join('');
+        const tabela = '<div class="table-responsive"><table class="table table-sm align-middle tal-tab mb-1"><thead><tr><th>Pessoa</th><th class="text-center">Nota</th><th>Vontade</th><th>Capacidade</th><th>Supervisor</th><th>Histórico</th><th>Nível indicado</th></tr></thead><tbody>' +
+            (linhas || '<tr><td colspan="7" class="text-muted small">Ninguém com esse filtro.</td></tr>') + '</tbody></table></div><div class="small text-muted mb-3">Clique na pessoa para ver a ficha completa.</div>';
+        // Mapa 3x3
+        const rot = [['Sem perfil agora', 'Pouco interesse', 'Experiente sem vontade'], ['Observar', 'Desenvolver', 'Forte na prática'], ['Aposta', 'Em crescimento', 'Pronto para crescer']];
+        const cores = [['#f3f6f9', '#f3f6f9', '#fff1e3'], ['#f3f6f9', '#eef6e6', '#e8f6dc'], ['#fff1e3', '#e8f6dc', '#cfeeb5']];
+        let mapa = '<div class="tal-mapa"><div class="tal-eixo">Vontade + capacidade →</div>';
+        [2, 1, 0].forEach(y => [0, 1, 2].forEach(x => {
+            const q = C.filter(c => c.calc.mapa.x === x && c.calc.mapa.y === y);
+            mapa += '<div class="tal-q" style="background:' + cores[y][x] + '" title="' + escaparHtml(q.map(c => c.nome).join(', ')) + '">' + rot[y][x] + '<b>' + q.length + '</b><span>' + escaparHtml(q.slice(0, 3).map(c => c.nome.split(' ')[0]).join(', ') + (q.length > 3 ? '…' : '')) + '</span></div>';
+        }));
+        mapa += '<div></div><div class="tal-eixo-x">Histórico no B.I. →</div></div>';
+        const alertas = C.filter(c => c.calc.alertas.length).slice(0, 12).map(c => '<div class="tal-alerta"><strong>' + escaparHtml(c.nome) + ':</strong> ' + escaparHtml(c.calc.alertas[0]) + (c.calc.alertas.length > 1 ? ' <span class="text-muted">(+' + (c.calc.alertas.length - 1) + ')</span>' : '') + '</div>').join('');
+        box.innerHTML = avisoHist + kpis + filtros + '<div class="row g-3"><div class="col-lg-8">' + tabela + '</div><div class="col-lg-4"><div class="fw-bold text-primary mb-1">Mapa: vontade + capacidade × histórico</div>' + mapa +
+            '<div class="fw-bold text-primary mt-3 mb-1">Alertas</div>' + (alertas || '<div class="small text-muted">Nenhum alerta.</div>') + '</div></div>' +
+            '<div class="d-flex gap-2 flex-wrap my-3"><button type="button" class="btn btn-primary fw-bold" id="tal-btn-ia" onclick="talGerarAnalise()">🤖 ' + (R.analise ? 'Gerar a análise de novo' : 'Gerar análise') + '</button>' +
+            '<button type="button" class="btn btn-outline-primary fw-bold" id="tal-btn-pdf" onclick="talPDF()">⬇ PDF geral</button></div>' + talHtmlAnalise();
+    }
+    function talAbrirFicha(cpf) { talFicha = talFicha === cpf ? '' : cpf; talRender(); }
+    function talAnaliseDe(nome) { const an = talRes.analise; if (!an || !an.pessoas) return null; const n = String(nome).trim().toLowerCase(); return an.pessoas.find(p => String(p.nome).trim().toLowerCase() === n) || null; }
+    function talHtmlFicha(c) {
+        const k = c.calc, h = c.historico, a = talAnaliseDe(c.nome), D = talRes.definicoes;
+        const barras = l => l.map(x => '<div class="tal-comp"><span>' + escaparHtml(x.nome) + '</span>' + talBarra(x.nota) + '</div>').join('');
+        const resps = D.perguntas.map(q => { const v = c.respostas[q.id]; const o = q.ops[v]; return '<tr><td class="small">' + escaparHtml(q.id + '. ' + q.t) + '</td><td class="small fw-bold">' + escaparHtml(o ? o[0] : '—') + '</td><td class="small text-muted text-center">' + (o && o[1] !== null ? o[1] : '') + '</td></tr>'; }).join('');
+        const sups = c.supervisores.length ? c.supervisores.map(s => '<li>' + escaparHtml(s.sup) + ': ' + (s.na ? 'não trabalhou o suficiente para avaliar' : D.supPerguntas.map((q, i) => { const o = q.ops.find(x => x[1] === s.s[i]); return q.t.replace(/\?$/, '') + ': ' + (o ? o[0] : '—'); }).join(' · ')) + '</li>').join('') : '<li class="text-muted">Nenhuma avaliação ainda.</li>';
+        return '<div class="tal-ficha"><div class="row g-3"><div class="col-md-6">' +
+            '<div class="fw-bold text-primary mb-1">Situações reais (competências) · ' + k.situacoes + '</div>' + barras(k.competencias) +
+            '<div class="fw-bold text-primary mt-2 mb-1">Jeito de ser · ' + k.jeito + '</div>' + barras(k.tracos) +
+            '<div class="small mt-2"><b>Histórico:</b> ' + (h ? h.inventarios + ' inventários · ' + h.ultimos6 + ' nos últimos 6 meses · desde ' + talMesBR(h.primeiroMes) + ' (' + h.mesesParceria + ' meses) · funções: ' + escaparHtml(h.setores.slice(0, 5).map(s => s.setor + ' (' + s.vezes + ')').join(', ')) + ' · negócios: ' + escaparHtml(h.negocios.join(', ')) + ' · nomes no B.I.: ' + escaparHtml(h.nomes.join(', ')) : 'sem histórico vinculado (abra 🧩 Normalizar nomes)') + '<br>' +
+            '<b>Função mais alta já exercida:</b> ' + escaparHtml(k.nivelExercido) + '<br><b>O que motiva:</b> ' + escaparHtml(k.motivacao || '—') + '<br>' +
+            '<b>Disponibilidade:</b> viajar: ' + escaparHtml(k.disponibilidade.viajar || '—') + ' · fins de semana e feriados: ' + escaparHtml(k.disponibilidade.fimDeSemana || '—') + '<br>' +
+            '<b>Contato:</b> ' + escaparHtml(c.whatsapp) + (c.noCadastro ? '' : ' · <span class="text-danger">CPF fora do cadastro</span>') + ' · respondeu em ' + escaparHtml(c.respondidoEm) + '</div>' +
+            '<div class="small mt-2"><b>Supervisores:</b><ul class="mb-0 ps-3">' + sups + '</ul></div></div><div class="col-md-6">' +
+            (k.alertas.length ? '<div class="fw-bold text-primary mb-1">Alertas</div>' + k.alertas.map(x => '<div class="tal-alerta">' + escaparHtml(x) + '</div>').join('') : '') +
+            (k.falta.length ? '<div class="small mt-1"><b>O que falta para ser indicado:</b> ' + escaparHtml(k.falta.join('; ')) + '</div>' : '') +
+            (a ? '<div class="fw-bold text-primary mt-2 mb-1">Parecer</div><div class="small">' + escaparHtml(a.parecer) + '</div>' + (a.plano.length ? '<div class="fw-bold text-primary mt-2 mb-1">Plano de desenvolvimento</div><ol class="small mb-0 ps-3">' + a.plano.map(p => '<li>' + escaparHtml(p) + '</li>').join('') + '</ol>' : '') : '<div class="small text-muted mt-2">Gere a análise para ver o parecer e o plano de desenvolvimento.</div>') +
+            (c.relato ? '<div class="fw-bold text-primary mt-2 mb-1">Relato</div><div class="small fst-italic">“' + escaparHtml(c.relato) + '”</div>' : '') +
+            '<div class="d-flex gap-2 mt-2"><button type="button" class="btn btn-sm btn-outline-primary fw-bold" onclick="event.stopPropagation();talPDF(\'' + c.cpf + '\')">⬇ PDF da ficha</button>' +
+            '<button type="button" class="btn btn-sm btn-outline-secondary fw-bold" onclick="event.stopPropagation();this.closest(\'.tal-ficha\').querySelector(\'.tal-resps\').classList.toggle(\'hidden\')">Ver respostas</button></div></div></div>' +
+            '<div class="tal-resps hidden mt-2"><table class="table table-sm mb-0"><thead><tr><th>Pergunta</th><th>Resposta</th><th class="text-center">Pts</th></tr></thead><tbody>' + resps + '</tbody></table></div></div>';
+    }
+    function talHtmlAnalise() {
+        const an = talRes.analise;
+        if (!an) return '';
+        const sec = (t, l) => l && l.length ? '<div class="fw-bold text-primary mt-2 mb-1">' + t + '</div>' + l.map(p => '<p class="small mb-1">' + escaparHtml(p) + '</p>').join('') : '';
+        return '<div class="border rounded p-3 bg-white"><div class="d-flex align-items-center mb-1"><div class="fw-bold" style="color:#001528">Análise da rodada</div><span class="small text-muted ms-auto">' + escaparHtml(talRes.analiseEm || '') + (an.origem === 'automatica' ? ' · automática' : '') + '</span></div>' +
+            sec('A história da rodada', an.historia) + sec('Desempenho Operacional', an.operacional) + sec('Leitura Estratégica', an.estrategica) +
+            (an.recomendacoes && an.recomendacoes.length ? '<div class="fw-bold text-primary mt-2 mb-1">Recomendações</div><ol class="small ps-3 mb-0">' + an.recomendacoes.map(r => '<li><b>' + escaparHtml(r.acao) + '</b><br><span class="text-muted">Base: ' + escaparHtml(r.base) + '</span></li>').join('') + '</ol>' : '') + '</div>';
+    }
+    async function talGerarAnalise() {
+        const btn = document.getElementById('tal-btn-ia'); btn.disabled = true; btn.textContent = '⏳ Gerando (até 2 minutos)...';
+        try {
+            const res = await chamarApi({ action: 'talGerarAnalise', id: talAtualId });
+            if (!res.ok) throw new Error(talMsg(res, 'Não foi possível gerar.'));
+            talRes.analise = res.analise; talRes.analiseEm = res.analiseEm; talRender();
+            if (res.aviso) alert('⚠️ ' + res.aviso);
+        } catch (e) { alert('⚠️ ' + e.message); btn.disabled = false; btn.textContent = '🤖 Gerar análise'; }
+    }
+
+    // ---------------- Links dos supervisores ----------------
+    async function talCarregarSup() {
+        const box = document.getElementById('tal-sup');
+        box.innerHTML = '<div class="text-center text-muted small py-3">Carregando...</div>';
+        try {
+            const res = await chamarApi({ action: 'talSupCandidatos', id: talAtualId });
+            if (!res.ok) throw new Error(talMsg(res, 'Não foi possível carregar.'));
+            talSupDados = res; talRenderSup();
+        } catch (e) { box.innerHTML = '<div class="text-danger small p-2">' + escaparHtml(e.message) + '</div>'; }
+    }
+    function talRenderSup(novo) {
+        const S = talSupDados, box = document.getElementById('tal-sup');
+        box.innerHTML = '<div class="border rounded p-3 bg-light mb-3"><div class="fw-bold text-primary mb-1">Criar link para um supervisor</div>' +
+            '<div class="small text-muted mb-2">Você manda o link pelo WhatsApp do supervisor. Ele avalia, com 4 perguntas, os candidatos que trabalharam com ele (ou marca que não trabalhou o suficiente).</div>' +
+            '<select id="tal-sup-sel" class="form-select form-select-sm mb-2"><option value="">Escolha o supervisor…</option>' + S.supervisores.map(s => '<option value="' + s.cpf + '">' + escaparHtml((s.apelido || s.nome) + (s.apelido && s.apelido !== s.nome ? ' — ' + s.nome : '')) + '</option>').join('') + '</select>' +
+            '<div class="d-flex align-items-center mb-1"><span class="small fw-bold">Candidatos que aparecem para ele (' + S.candidatos.length + '):</span><button type="button" class="btn btn-link btn-sm ms-auto p-0 fw-bold" onclick="document.querySelectorAll(\'.tal-sup-chk\').forEach(x=>x.checked=!x.checked)">Inverter seleção</button></div>' +
+            '<div class="border rounded bg-white p-2 mb-2" style="max-height:220px;overflow-y:auto">' + (S.candidatos.map(c => '<label class="d-flex gap-2 small p-1 border-bottom"><input type="checkbox" class="form-check-input tal-sup-chk" value="' + c.cpf + '" checked>' + escaparHtml(c.nome) + '</label>').join('') || '<span class="small text-muted">Ninguém respondeu ainda. Você pode criar o link agora: os candidatos que responderem depois também aparecem.</span>') + '</div>' +
+            '<button type="button" class="btn btn-primary btn-sm fw-bold w-100" onclick="talCriarLinkSup()">🔗 Criar link</button>' +
+            (novo ? '<div class="mt-3 p-2 border rounded bg-white"><div class="small fw-bold mb-1">Link de ' + escaparHtml(novo.supNome) + ':</div><div class="input-group input-group-sm mb-2"><input class="form-control" readonly value="' + escaparHtml(talLinkSup(novo.token)) + '"><button type="button" class="btn btn-outline-secondary fw-bold" onclick="talCopiarTexto(\'' + talLinkSup(novo.token) + '\')">📋 Copiar</button></div>' +
+                '<button type="button" class="btn btn-sm w-100 fw-bold text-white" style="background:#25D366" onclick="talWhatsAppSup(\'' + novo.token + '\',\'' + escaparHtml(novo.supNome).replace(/'/g, '') + '\')">💬 Enviar no WhatsApp</button></div>' : '') + '</div>' +
+            '<div class="fw-bold text-primary mb-1">Links criados nesta rodada</div>' +
+            (S.links.length ? '<div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Supervisor</th><th>Candidatos</th><th>Criado</th><th>Respondeu</th><th></th></tr></thead><tbody>' +
+                S.links.map(l => '<tr><td class="fw-bold">' + escaparHtml(l.supNome) + '</td><td>' + escaparHtml(String(l.candidatos)) + '</td><td class="small">' + escaparHtml(l.criadoEm) + '</td><td class="small">' + (l.respondidoEm ? '✅ ' + escaparHtml(l.respondidoEm) : '<span class="text-muted">ainda não</span>') + '</td>' +
+                    '<td class="text-nowrap"><button type="button" class="btn btn-sm btn-outline-secondary py-0" title="Copiar link" onclick="talCopiarTexto(\'' + talLinkSup(l.token) + '\')">📋</button> <button type="button" class="btn btn-sm py-0 text-white" style="background:#25D366" title="WhatsApp" onclick="talWhatsAppSup(\'' + l.token + '\',\'' + escaparHtml(l.supNome).replace(/'/g, '') + '\')">💬</button> <button type="button" class="btn btn-sm btn-outline-danger py-0" title="Excluir link" onclick="talExcluirLinkSup(\'' + l.token + '\')">🗑</button></td></tr>').join('') + '</tbody></table></div>'
+                : '<div class="small text-muted">Nenhum link criado ainda.</div>');
+    }
+    async function talCriarLinkSup() {
+        const sup = document.getElementById('tal-sup-sel').value;
+        if (!sup) return alert('Escolha o supervisor.');
+        const todos = Array.from(document.querySelectorAll('.tal-sup-chk')), marc = todos.filter(x => x.checked).map(x => x.value);
+        if (todos.length && !marc.length) return alert('Marque pelo menos um candidato.');
+        try {
+            const res = await chamarApi({ action: 'talSupLinkCriar', id: talAtualId, supCpf: sup, candidatos: marc.length === todos.length ? [] : marc });
+            if (!res.ok) throw new Error(talMsg(res, 'Não foi possível criar o link.'));
+            const r2 = await chamarApi({ action: 'talSupCandidatos', id: talAtualId }); if (r2.ok) talSupDados = r2;
+            talRenderSup({ token: res.token, supNome: res.supNome });
+        } catch (e) { alert('⚠️ ' + e.message); }
+    }
+    function talWhatsAppSup(token, nome) {
+        const msg = 'Olá, ' + nome + '! 👋 Algumas pessoas da equipe se interessaram em assumir mais responsabilidades nas operações da *Formula Code*.\n\n' +
+            'Preciso da sua avaliação sobre quem trabalhou com você (4 perguntas por pessoa):\n' + talLinkSup(token) + '\n\nSuas respostas são confidenciais. Obrigado! 💚';
+        window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
+    }
+    async function talExcluirLinkSup(token) {
+        if (!confirm('Excluir este link? O supervisor não vai mais conseguir abrir. As avaliações já enviadas continuam valendo.')) return;
+        try {
+            const res = await chamarApi({ action: 'talSupLinkExcluir', token: token });
+            if (!res.ok) throw new Error(talMsg(res, 'Não foi possível excluir.'));
+            talCarregarSup();
+        } catch (e) { alert('⚠️ ' + e.message); }
+    }
+
+    // ---------------- Normalizar nomes ----------------
+    async function talCarregarNomes() {
+        const box = document.getElementById('tal-nomes');
+        box.innerHTML = '<div class="text-center text-muted small py-4">⏳ Lendo os nomes do histórico do B.I....</div>';
+        try {
+            const res = await chamarApi({ action: 'talNomes' });
+            if (!res.ok) throw new Error(talMsg(res, 'Não foi possível carregar.'));
+            talNomesDados = res; talRenderNomes();
+        } catch (e) { box.innerHTML = '<div class="text-danger small p-2">' + escaparHtml(e.message) + '</div>'; }
+    }
+    function talNomePorChave(ch) { const n = (talNomesDados.nomes || []).find(x => x.chave === ch); return n ? n.nome : ch; }
+    function talOpcoesColab(sel) { return '<option value="">Não vincular a colaborador agora</option>' + talNomesDados.colaboradores.map(c => '<option value="' + c.cpf + '"' + (c.cpf === sel ? ' selected' : '') + '>' + escaparHtml(c.nome) + ' — CPF ***.' + c.cpf.substr(3, 3) + '.' + c.cpf.substr(6, 3) + '-**</option>').join(''); }
+    function talOpcoesPessoa(sel) { return '<option value="">Nova pessoa</option>' + talNomesDados.pessoas.map(p => '<option value="' + p.id + '"' + (p.id === sel ? ' selected' : '') + '>' + escaparHtml(p.nome) + (p.cpf ? '' : ' (sem CPF)') + '</option>').join(''); }
+    function talLinhaNome(n, chk, cls) {
+        return '<tr><td>' + (chk ? '<input type="checkbox" class="form-check-input ' + cls + '" value="' + escaparHtml(n.chave) + '" checked>' : '') + '</td><td class="fw-bold">' + escaparHtml(n.nome) + '</td><td class="text-end">' + n.inventarios + '</td><td class="small">' + talMesBR(n.primeiro) + ' – ' + talMesBR(n.ultimo) + '</td><td class="small">' + escaparHtml(n.setores.join(' · ')) + '</td></tr>';
+    }
+    function talRenderNomes() {
+        const N = talNomesDados, box = document.getElementById('tal-nomes');
+        const kp = [[N.total, 'Nomes no histórico'], [N.vinculados, 'Já vinculados'], [N.grupos.length, 'Sugestões para revisar'], [N.soltos.length, 'Sem sugestão']];
+        let h = '<div class="small text-muted mb-2">Os nomes vêm da conta PESSOAL do B.I. (o detalhamento é o nome de quem recebeu). O sistema <b>sugere</b>; quem confirma é você. O que você confirma fica gravado e vale para todas as rodadas.</div>' +
+            '<div class="row g-2 mb-3">' + kp.map(k => '<div class="col-6 col-md-3"><div class="lid-kpi"><div class="v">' + k[0] + '</div><div class="r">' + k[1] + '</div></div></div>').join('') + '</div>';
+        // 1. Candidatos sem histórico
+        if (N.candidatosSemVinculo.length) {
+            h += '<div class="fw-bold text-primary mb-1">Candidatos sem histórico vinculado (' + N.candidatosSemVinculo.length + ')</div>';
+            N.candidatosSemVinculo.forEach((c, i) => {
+                h += '<div class="tal-grupo"><div class="tal-grupo-cab">' + escaparHtml(c.nome) + ' <span class="small text-muted fw-normal">candidato</span></div><div class="p-2 small">' +
+                    (c.sugestoes.length ? 'Nomes parecidos no histórico:<div class="d-flex flex-wrap gap-2 my-1">' + c.sugestoes.map(ch => '<label class="tal-chip"><input type="checkbox" class="form-check-input tal-cand-' + i + '" value="' + escaparHtml(ch) + '"> ' + escaparHtml(talNomePorChave(ch)) + '</label>').join('') + '</div>' : 'Nenhum nome parecido encontrado. Procure em "Nomes sem sugestão" abaixo.') +
+                    (c.sugestoes.length ? '<button type="button" class="btn btn-sm btn-primary fw-bold mt-1" onclick="talVincularCandidato(' + i + ')">✔ Vincular os marcados a ' + escaparHtml(c.nome.split(' ')[0]) + '</button>' : '') + '</div></div>';
+            });
+        }
+        // 2. Grupos sugeridos
+        h += '<div class="fw-bold text-primary mt-3 mb-1">Sugestões: estes nomes parecem ser a mesma pessoa</div>';
+        h += N.grupos.length ? N.grupos.map((g, i) => '<div class="tal-grupo"><div class="tal-grupo-cab">Grupo ' + (i + 1) + ' <span class="small" style="color:#E8872B">parecidos: mesma pessoa?</span></div>' +
+            '<table class="table table-sm mb-0"><thead><tr><th></th><th>Nome no histórico</th><th class="text-end">Inventários</th><th>Período</th><th>Funções (setor)</th></tr></thead><tbody>' + g.nomes.map(n => talLinhaNome(n, true, 'tal-g-' + i)).join('') + '</tbody></table>' +
+            '<div class="p-2 d-flex flex-wrap gap-2 align-items-center small bg-light">Juntar os marcados como <input class="form-control form-control-sm" style="max-width:220px" id="tal-g-nome-' + i + '" value="' + escaparHtml(g.nomes[0].nome) + '">' +
+            'em <select class="form-select form-select-sm" style="max-width:200px" id="tal-g-pes-' + i + '">' + talOpcoesPessoa(g.sugestaoPessoa) + '</select>' +
+            'e vincular ao colaborador <select class="form-select form-select-sm" style="max-width:300px" id="tal-g-cpf-' + i + '">' + talOpcoesColab(g.sugestaoCpf) + '</select>' +
+            '<button type="button" class="btn btn-sm btn-primary fw-bold" onclick="talJuntarGrupo(' + i + ')">✔ Confirmar</button><button type="button" class="btn btn-sm btn-outline-secondary fw-bold" onclick="talGrupoDiferente(' + i + ')">✖ Não são a mesma pessoa</button></div></div>').join('')
+            : '<div class="small text-muted mb-2">Nenhuma sugestão pendente.</div>';
+        // 3. Nomes sem sugestão
+        const busca = talBusca.soltos.toLowerCase();
+        const soltos = N.soltos.filter(s => !busca || s.nome.nome.toLowerCase().indexOf(busca) > -1).slice(0, 60);
+        h += '<div class="fw-bold text-primary mt-3 mb-1">Nomes sem sugestão (' + N.soltos.length + ')</div><input class="form-control form-control-sm mb-2" placeholder="🔍 Buscar nome" value="' + escaparHtml(talBusca.soltos) + '" oninput="talBusca.soltos=this.value;clearTimeout(window._talT);window._talT=setTimeout(talRenderNomes,350)">' +
+            '<div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Nome no histórico</th><th class="text-end">Inv.</th><th>Período</th><th>Vincular a</th><th></th></tr></thead><tbody>' +
+            soltos.map(s => { const i = N.soltos.indexOf(s); return '<tr><td class="fw-bold">' + escaparHtml(s.nome.nome) + '<div class="small text-muted fw-normal">' + escaparHtml(s.nome.setores.join(' · ')) + '</div></td><td class="text-end">' + s.nome.inventarios + '</td><td class="small">' + talMesBR(s.nome.primeiro) + ' – ' + talMesBR(s.nome.ultimo) + '</td>' +
+                '<td><select class="form-select form-select-sm mb-1" id="tal-s-pes-' + i + '">' + talOpcoesPessoa(s.sugestaoPessoa) + '</select><select class="form-select form-select-sm" id="tal-s-cpf-' + i + '">' + talOpcoesColab(s.sugestaoCpf) + '</select></td>' +
+                '<td class="text-nowrap"><button type="button" class="btn btn-sm btn-primary py-0" onclick="talVincularSolto(' + i + ')">✔</button> <button type="button" class="btn btn-sm btn-outline-secondary py-0" title="Não é pessoa (ignorar)" onclick="talIgnorar([\'' + escaparHtml(s.nome.chave).replace(/'/g, '\\\'') + '\'])">Ignorar</button></td></tr>'; }).join('') +
+            '</tbody></table></div>' + (N.soltos.length > soltos.length ? '<div class="small text-muted">Mostrando ' + soltos.length + '. Use a busca para achar outros.</div>' : '');
+        // 4. Pessoas unificadas
+        const bp = talBusca.pessoas.toLowerCase();
+        const pes = N.pessoas.filter(p => !bp || (p.nome + ' ' + p.cpf + ' ' + p.nomes.join(' ')).toLowerCase().indexOf(bp) > -1).slice(0, 80);
+        h += '<div class="fw-bold text-primary mt-3 mb-1">Pessoas já unificadas (' + N.pessoas.length + ')</div><input class="form-control form-control-sm mb-2" placeholder="🔍 Buscar nome ou CPF" value="' + escaparHtml(talBusca.pessoas) + '" oninput="talBusca.pessoas=this.value;clearTimeout(window._talT);window._talT=setTimeout(talRenderNomes,350)">' +
+            '<div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Pessoa</th><th>Nomes no histórico</th><th class="text-end">Inv.</th><th>Colaborador</th><th></th></tr></thead><tbody>' +
+            pes.map(p => '<tr><td class="fw-bold">' + escaparHtml(p.nome) + '</td><td class="small">' + p.chaves.map((ch, k) => '<span class="tal-chip">' + escaparHtml(p.nomes[k]) + ' <a href="#" title="Desvincular este nome" onclick="event.preventDefault();talDesvincular([\'' + escaparHtml(ch).replace(/'/g, '\\\'') + '\'])">✖</a></span>').join(' ') + '</td><td class="text-end">' + p.inventarios + '</td>' +
+                '<td>' + (p.cpf ? '<span class="tal-nivel tal-n1">vinculado</span>' : '<span class="tal-nivel tal-n3">sem CPF</span>') + '</td><td><button type="button" class="btn btn-sm btn-outline-secondary py-0" title="Editar" onclick="talEditarPessoa(\'' + p.id + '\')">✏️</button></td></tr>').join('') + '</tbody></table></div>';
+        // 5. Ignorados
+        if (N.ignorados.length) h += '<details class="mt-2"><summary class="small fw-bold">Ignorados — não são pessoas (' + N.ignorados.length + ')</summary><div class="d-flex flex-wrap gap-2 mt-2">' +
+            N.ignorados.map(n => '<span class="tal-chip">' + escaparHtml(n.nome) + ' <a href="#" title="Desfazer" onclick="event.preventDefault();talDesvincular([\'' + escaparHtml(n.chave).replace(/'/g, '\\\'') + '\'])">↺</a></span>').join('') + '</div></details>';
+        box.innerHTML = h;
+    }
+    function talNomesBI(chaves) { const o = {}; chaves.forEach(ch => { o[ch] = talNomePorChave(ch); }); return o; }
+    async function talSalvarNomes(dados, msgOk) {
+        try {
+            const res = await chamarApi(Object.assign({ action: 'talNomesSalvar' }, dados));
+            if (!res.ok) throw new Error(talMsg(res, 'Não foi possível salvar.'));
+            talRes = null;
+            await talCarregarNomes();
+        } catch (e) { alert('⚠️ ' + e.message); }
+    }
+    function talJuntarGrupo(i) {
+        const ch = Array.from(document.querySelectorAll('.tal-g-' + i + ':checked')).map(x => x.value);
+        if (!ch.length) return alert('Marque pelo menos um nome.');
+        const pid = document.getElementById('tal-g-pes-' + i).value, cpf = document.getElementById('tal-g-cpf-' + i).value;
+        const colab = talNomesDados.colaboradores.find(c => c.cpf === cpf);
+        return talSalvarNomes({ acao: 'juntar', chaves: ch, nomesBI: talNomesBI(ch), pessoaId: pid, cpf: cpf, pessoaNome: colab ? colab.nome : document.getElementById('tal-g-nome-' + i).value.trim() });
+    }
+    function talGrupoDiferente(i) {
+        const ch = talNomesDados.grupos[i].nomes.map(n => n.chave);
+        if (!confirm('Marcar estes nomes como pessoas diferentes? Eles não vão mais aparecer juntos como sugestão.')) return;
+        return talSalvarNomes({ acao: 'diferentes', chaves: ch });
+    }
+    function talVincularSolto(i) {
+        const s = talNomesDados.soltos[i], pid = document.getElementById('tal-s-pes-' + i).value, cpf = document.getElementById('tal-s-cpf-' + i).value;
+        const colab = talNomesDados.colaboradores.find(c => c.cpf === cpf);
+        return talSalvarNomes({ acao: 'juntar', chaves: [s.nome.chave], nomesBI: talNomesBI([s.nome.chave]), pessoaId: pid, cpf: cpf, pessoaNome: colab ? colab.nome : s.nome.nome });
+    }
+    function talVincularCandidato(i) {
+        const c = talNomesDados.candidatosSemVinculo[i], ch = Array.from(document.querySelectorAll('.tal-cand-' + i + ':checked')).map(x => x.value);
+        if (!ch.length) return alert('Marque os nomes que são desta pessoa.');
+        return talSalvarNomes({ acao: 'juntar', chaves: ch, nomesBI: talNomesBI(ch), cpf: c.cpf, pessoaNome: c.nome });
+    }
+    function talIgnorar(ch) { if (confirm('Marcar como "não é pessoa"? Este nome sai das sugestões.')) return talSalvarNomes({ acao: 'ignorar', chaves: ch, nomesBI: talNomesBI(ch) }); }
+    function talDesvincular(ch) { if (confirm('Desvincular "' + talNomePorChave(ch[0]) + '"? Ele volta para a lista de nomes a revisar.')) return talSalvarNomes({ acao: 'desvincular', chaves: ch }); }
+    function talEditarPessoa(id) {
+        const p = talNomesDados.pessoas.find(x => x.id === id); if (!p) return;
+        const nome = prompt('Nome da pessoa:', p.nome); if (nome === null) return;
+        const cpf = prompt('CPF do colaborador (só números; deixe em branco para tirar o vínculo):', p.cpf || ''); if (cpf === null) return;
+        return talSalvarNomes({ acao: 'pessoa', pessoaId: id, pessoaNome: nome.trim() || p.nome, cpf: cpf.replace(/\D/g, '') });
+    }
+
+    // ---------------- PDF (geral ou ficha individual) ----------------
+    async function talPDF(cpfFicha) {
+        try {
+            await basCarregarLib('jspdf'); await basCarregarLib('autotable');
+            const R = talRes, { jsPDF } = window.jspdf, doc = new jsPDF({ unit: 'mm', format: 'a4' });
+            const txt0 = doc.text.bind(doc), quebra0 = doc.splitTextToSize.bind(doc), tab0 = doc.autoTable.bind(doc);
+            doc.text = (t, ...r) => txt0(Array.isArray(t) ? t.map(basSanear) : basSanear(t), ...r);
+            doc.splitTextToSize = (t, ...r) => quebra0(basSanear(t), ...r);
+            doc.autoTable = o => tab0(Object.assign({}, o, { head: (o.head || []).map(l => l.map(basSanear)), body: (o.body || []).map(l => l.map(x => basSanear(String(x)))) }));
+            const W = 210, H = 297, M = 16, LW = W - 2 * M; let y;
+            doc.setFillColor(0, 21, 40); doc.rect(0, 0, W, 28, 'F');
+            const logo = document.querySelector('.fc-logo-faixa img');
+            if (logo && logo.naturalWidth) { const raz = logo.naturalWidth / logo.naturalHeight; let lw = 13 * raz, lh = 13; if (lw > 58) { lw = 58; lh = 58 / raz; } try { doc.addImage(logo.src, 'PNG', M, 14 - lh / 2, lw, lh); } catch (eL) {} }
+            doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(12.5); doc.text('Programa de Talentos FC', W - M, 13, { align: 'right' });
+            doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.text(cpfFicha ? 'Ficha individual — confidencial' : 'Resumo da rodada — confidencial', W - M, 19, { align: 'right' });
+            y = 38;
+            const nova = hh => { if (y + hh > H - 16) { doc.addPage(); y = 18; } };
+            const titulo = (t, tam) => { nova(12); doc.setFont('helvetica', 'bold'); doc.setFontSize(tam || 12); doc.setTextColor(0, 21, 40); const l = doc.splitTextToSize(t, LW); doc.text(l, M, y); y += l.length * (tam ? tam * 0.45 : 5.4) + 2; };
+            const par = (t, tam, cor) => { doc.setFont('helvetica', 'normal'); doc.setFontSize(tam || 9.6); doc.setTextColor.apply(doc, cor || [31, 43, 56]); doc.splitTextToSize(t, LW).forEach(l => { nova(5); doc.text(l, M, y); y += (tam || 9.6) * 0.5; }); y += 2; };
+            const tabela = (cab, linhas, col) => { doc.autoTable({ startY: y, head: [cab], body: linhas, margin: { left: M, right: M }, theme: 'grid',
+                styles: { font: 'helvetica', fontSize: 8.4, cellPadding: 1.6, textColor: [31, 43, 56], lineColor: [230, 234, 240], lineWidth: 0.2 },
+                headStyles: { fillColor: [0, 21, 40], textColor: 255, fontStyle: 'bold' }, alternateRowStyles: { fillColor: [247, 249, 252] }, columnStyles: col || {} }); y = doc.lastAutoTable.finalY + 6; };
+            const sv = v => v === null || v === undefined ? 'sem avaliação' : String(v);
+            if (cpfFicha) {
+                const c = R.candidatos.find(x => x.cpf === cpfFicha), k = c.calc, h = c.historico, a = talAnaliseDe(c.nome);
+                titulo(c.nome, 15); par(R.rodada.titulo + ' · respondeu em ' + c.respondidoEm + ' · gerado em ' + new Date().toLocaleDateString('pt-BR'), 9, [107, 123, 141]);
+                tabela(['Nota geral', 'Vontade', 'Capacidade', 'Supervisor', 'Histórico', 'Nível indicado'], [[String(k.nota), String(k.vontade), String(k.capacidade), sv(k.supervisor), String(k.historico), k.nivel ? k.nivelNome + ' — ' + k.prontidao : 'Ainda não']]);
+                tabela(['Competência (situações reais)', 'Nota'], k.competencias.map(x => [x.nome, x.nota === null ? '—' : String(x.nota)]).concat(k.tracos.map(x => ['Jeito de ser: ' + x.nome, x.nota === null ? '—' : String(x.nota)])), { 0: { cellWidth: 120 } });
+                titulo('Histórico e disponibilidade', 11);
+                par(h ? h.inventarios + ' inventários · ' + h.ultimos6 + ' nos últimos 6 meses · desde ' + talMesBR(h.primeiroMes) + ' (' + h.mesesParceria + ' meses) · funções: ' + h.setores.slice(0, 5).map(s => s.setor + ' (' + s.vezes + ')').join(', ') + ' · negócios: ' + h.negocios.join(', ') : 'Sem histórico vinculado.');
+                par('Função mais alta já exercida: ' + k.nivelExercido + ' · O que motiva: ' + (k.motivacao || '—') + ' · Viajar: ' + (k.disponibilidade.viajar || '—') + ' · Fins de semana e feriados: ' + (k.disponibilidade.fimDeSemana || '—'));
+                if (k.alertas.length) { titulo('Alertas', 11); k.alertas.forEach(x => par('• ' + x)); }
+                if (a) { titulo('Parecer', 11); par(a.parecer); if (a.plano.length) { titulo('Plano de desenvolvimento', 11); a.plano.forEach((p, i) => par((i + 1) + '. ' + p)); } }
+                if (c.relato) { titulo('Relato', 11); par('"' + c.relato + '"', 9.2, [80, 90, 100]); }
+                titulo('Respostas', 11);
+                tabela(['Pergunta', 'Resposta'], R.definicoes.perguntas.map(q => { const o = q.ops[c.respostas[q.id]]; return [q.id + '. ' + q.t, o ? o[0] : '—']; }), { 0: { cellWidth: 115 } });
+            } else {
+                const C = R.candidatos;
+                titulo(R.rodada.titulo, 15); par(C.length + ' respostas · gerado em ' + new Date().toLocaleDateString('pt-BR') + ' · Pesos: vontade ' + R.config.pesos.vontade + ', capacidade ' + R.config.pesos.capacidade + ', supervisor ' + R.config.pesos.supervisor + ', histórico ' + R.config.pesos.historico + '.', 9, [107, 123, 141]);
+                tabela(['Pessoa', 'Nota', 'Vontade', 'Capac.', 'Superv.', 'Hist.', 'Inv.', 'Nível indicado'], C.map(c => [c.nome, String(c.calc.nota), String(c.calc.vontade), String(c.calc.capacidade), sv(c.calc.supervisor), String(c.calc.historico), c.historico ? String(c.historico.inventarios) : '—', c.calc.nivel ? c.calc.nivelNome + ' — ' + c.calc.prontidao : 'Ainda não']), { 0: { cellWidth: 50 } });
+                const al = C.filter(c => c.calc.alertas.length);
+                if (al.length) { titulo('Alertas', 11); tabela(['Pessoa', 'Alertas'], al.map(c => [c.nome, c.calc.alertas.join(' ')]), { 0: { cellWidth: 45 } }); }
+                const an = R.analise;
+                if (an) {
+                    [['A história da rodada', an.historia], ['Desempenho Operacional', an.operacional], ['Leitura Estratégica', an.estrategica]].forEach(([t, l]) => { if (l && l.length) { titulo(t, 11); l.forEach(p => par(p)); } });
+                    if (an.recomendacoes && an.recomendacoes.length) tabela(['Recomendação', 'Base'], an.recomendacoes.map(r => [r.acao, r.base]), { 0: { cellWidth: 95 } });
+                    if (an.pessoas && an.pessoas.length) { titulo('Parecer por pessoa', 11); tabela(['Pessoa', 'Parecer', 'Plano'], an.pessoas.map(p => [p.nome, p.parecer, p.plano.map((x, i) => (i + 1) + '. ' + x).join('\n')]), { 0: { cellWidth: 32 }, 1: { cellWidth: 80 } }); }
+                    if (an.origem === 'automatica') par('Observação: análise automática, montada só com os números.', 8, [107, 123, 141]);
+                }
+            }
+            const tot = doc.getNumberOfPages();
+            for (let i = 1; i <= tot; i++) { doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(140, 150, 160); doc.text('Formula Code · Programa de Talentos · confidencial · página ' + i + ' de ' + tot, W / 2, H - 8, { align: 'center' }); }
+            const nomeArq = (cpfFicha ? 'Talentos_' + R.candidatos.find(x => x.cpf === cpfFicha).nome : 'Talentos_' + R.rodada.titulo).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9 _-]/g, '').replace(/\s+/g, '_');
+            doc.save(nomeArq + '.pdf');
+        } catch (e) { alert('⚠️ ' + e.message); }
+    }
     function pesSubAba(qual) {
-        ['diag', 'aval', 'lid', 'bas'].forEach(q => {   // r237: + Pesquisa da Coordenação | r238: + Pesquisa da Base
+        ['diag', 'aval', 'lid', 'bas', 'tal'].forEach(q => {   // r237: + Pesquisa da Coordenação | r238: + Pesquisa da Base | r247: + Talentos
             document.getElementById('pes-sub-' + q).classList.toggle('hidden', q !== qual);
             document.getElementById('pes-subbtn-' + q).classList.toggle('active', q === qual);
         });
         if (qual === 'aval') avCarregar();
         if (qual === 'lid') lidCarregarLista(document.getElementById('lid-sel').value);
         if (qual === 'bas') basCarregarLista(document.getElementById('bas-sel').value);
+        if (qual === 'tal') talCarregarLista(document.getElementById('tal-sel').value);
     }
     // r200: AVALIAÇÃO INTERNA DA EQUIPE — leitura das avaliações gravadas na Análise de Preparação
     const AV_ROT = {
@@ -5748,6 +6213,24 @@
     .lid-f-atencao { background: #FFF6DB; color: #8A6400; border: 1px solid #F0D98A; }
     .lid-f-prioridade { background: #FDEAEA; color: #9B2C2C; border: 1px solid #F0B4B4; }
     .lid-kpi { background: #fff; border-radius: 10px; box-shadow: 0 1px 6px rgba(0,0,0,.07); padding: 10px 8px; text-align: center; height: 100%; }
+    /* r247: Programa de Talentos */
+    .tal-tab td { vertical-align: middle; }
+    .tal-num { display: inline-block; min-width: 24px; font-weight: 700; font-size: .85rem; }
+    .tal-barra { display: inline-block; width: 64px; height: 8px; border-radius: 6px; background: #EEF1F5; vertical-align: middle; margin-left: 4px; overflow: hidden; }
+    .tal-barra i { display: block; height: 8px; border-radius: 6px; }
+    .tal-nivel { font-size: 10.5px; font-weight: 700; border-radius: 10px; padding: 2px 8px; white-space: nowrap; }
+    .tal-n0 { background: #EEF1F5; color: #5c6b7a; } .tal-n1 { background: #e8f6dc; color: #2e6b00; } .tal-n2 { background: #e3eefa; color: #0a3a68; } .tal-n3 { background: #fff1e3; color: #a35a00; }
+    .tal-mapa { display: grid; grid-template-columns: 22px repeat(3, 1fr); grid-template-rows: repeat(3, 70px) 18px; gap: 4px; font-size: 11px; }
+    .tal-q { border-radius: 8px; padding: 4px 6px; line-height: 1.2; overflow: hidden; } .tal-q b { display: block; font-size: 16px; color: #001528; } .tal-q span { display: block; font-size: 10px; color: #5c6b7a; }
+    .tal-eixo { grid-row: 1 / 4; writing-mode: vertical-rl; transform: rotate(180deg); text-align: center; color: #6B7B8D; }
+    .tal-eixo-x { grid-column: 2 / 5; text-align: center; color: #6B7B8D; }
+    .tal-alerta { background: #fff8f0; border-left: 4px solid #E8872B; border-radius: 6px; padding: 5px 9px; margin-bottom: 5px; font-size: .8rem; }
+    .tal-ficha { background: #f7f9fb; border-top: 2px solid #001528; padding: 12px 14px; }
+    .tal-comp { display: flex; align-items: center; gap: 6px; font-size: .8rem; margin-bottom: 3px; } .tal-comp > span:first-child { width: 130px; }
+    .tal-grupo { border: 1px solid #E2E8F0; border-radius: 10px; margin-bottom: 10px; overflow: hidden; background: #fff; }
+    .tal-grupo-cab { background: #f3f6f9; padding: 6px 10px; font-weight: 700; display: flex; justify-content: space-between; }
+    .tal-chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid #d5dde6; border-radius: 12px; padding: 2px 8px; font-size: .78rem; background: #fff; }
+    .tal-chip a { text-decoration: none; color: #c0392b; }
     .lid-kpi .v { font-size: 1.35rem; font-weight: 800; color: #001528; line-height: 1.15; }
     .lid-kpi .r { font-size: .72rem; font-weight: 700; color: #6B7B8D; }
     .lid-kpi .s { font-size: .7rem; color: #6B7B8D; }
