@@ -5194,7 +5194,7 @@
     // Indicador de versao do script: elimina a duvida sobre se o
     // Apps Script publicado e realmente a versao mais recente.
     // ============================================================
-    const VERSAO_ESPERADA = '2026-12-28-r247';
+    const VERSAO_ESPERADA = '2026-12-28-r248';
 
     // r172: logo após uma publicação, o site (GitHub Pages, ~1 min) fica pronto antes do
     // servidor (robô do Apps Script, ~3 min). Se o servidor ainda está numa versão ANTERIOR,
@@ -5399,6 +5399,11 @@
         const k = c.calc, cl = k.nivel === 3 ? 'tal-n3' : (k.nivel === 2 ? 'tal-n2' : (k.nivel === 1 ? 'tal-n1' : 'tal-n0'));
         return '<span class="tal-nivel ' + cl + '">' + escaparHtml(k.nivel ? k.nivelNome + ' · ' + k.prontidao.toLowerCase() : 'Ainda não') + '</span>';
     }
+    function talRespTxt(q, v) {   // r248: resposta única ou múltipla (até 2)
+        const l = Array.isArray(v) ? v : (v === undefined || v === null ? [] : [v]);
+        const o = l.map(i => q.ops[i]).filter(Boolean);
+        return { txt: o.length ? o.map(x => x[0]).join(' + ') : '—', pts: o.length === 1 && o[0][1] !== null ? o[0][1] : '' };
+    }
     function talMesBR(m) { const x = String(m || '').match(/^(\d{4})-(\d{2})$/); return x ? x[2] + '/' + x[1] : (m || '—'); }
     function talCopiarTexto(t) { if (navigator.clipboard) navigator.clipboard.writeText(t).then(() => alert('✅ Link copiado.')).catch(() => prompt('Copie o link:', t)); else prompt('Copie o link:', t); }
     function talPainel(qual) {
@@ -5558,7 +5563,7 @@
     function talHtmlFicha(c) {
         const k = c.calc, h = c.historico, a = talAnaliseDe(c.nome), D = talRes.definicoes;
         const barras = l => l.map(x => '<div class="tal-comp"><span>' + escaparHtml(x.nome) + '</span>' + talBarra(x.nota) + '</div>').join('');
-        const resps = D.perguntas.map(q => { const v = c.respostas[q.id]; const o = q.ops[v]; return '<tr><td class="small">' + escaparHtml(q.id + '. ' + q.t) + '</td><td class="small fw-bold">' + escaparHtml(o ? o[0] : '—') + '</td><td class="small text-muted text-center">' + (o && o[1] !== null ? o[1] : '') + '</td></tr>'; }).join('');
+        const resps = D.perguntas.map(q => { const r = talRespTxt(q, c.respostas[q.id]); return '<tr><td class="small">' + escaparHtml(q.id + '. ' + q.t) + '</td><td class="small fw-bold">' + escaparHtml(r.txt) + '</td><td class="small text-muted text-center">' + r.pts + '</td></tr>'; }).join('');
         const sups = c.supervisores.length ? c.supervisores.map(s => '<li>' + escaparHtml(s.sup) + ': ' + (s.na ? 'não trabalhou o suficiente para avaliar' : D.supPerguntas.map((q, i) => { const o = q.ops.find(x => x[1] === s.s[i]); return q.t.replace(/\?$/, '') + ': ' + (o ? o[0] : '—'); }).join(' · ')) + '</li>').join('') : '<li class="text-muted">Nenhuma avaliação ainda.</li>';
         return '<div class="tal-ficha"><div class="row g-3"><div class="col-md-6">' +
             '<div class="fw-bold text-primary mb-1">Situações reais (competências) · ' + k.situacoes + '</div>' + barras(k.competencias) +
@@ -5573,7 +5578,9 @@
             (a ? '<div class="fw-bold text-primary mt-2 mb-1">Parecer</div><div class="small">' + escaparHtml(a.parecer) + '</div>' + (a.plano.length ? '<div class="fw-bold text-primary mt-2 mb-1">Plano de desenvolvimento</div><ol class="small mb-0 ps-3">' + a.plano.map(p => '<li>' + escaparHtml(p) + '</li>').join('') + '</ol>' : '') : '<div class="small text-muted mt-2">Gere a análise para ver o parecer e o plano de desenvolvimento.</div>') +
             (c.relato ? '<div class="fw-bold text-primary mt-2 mb-1">Relato</div><div class="small fst-italic">“' + escaparHtml(c.relato) + '”</div>' : '') +
             '<div class="d-flex gap-2 mt-2"><button type="button" class="btn btn-sm btn-outline-primary fw-bold" onclick="event.stopPropagation();talPDF(\'' + c.cpf + '\')">⬇ PDF da ficha</button>' +
-            '<button type="button" class="btn btn-sm btn-outline-secondary fw-bold" onclick="event.stopPropagation();this.closest(\'.tal-ficha\').querySelector(\'.tal-resps\').classList.toggle(\'hidden\')">Ver respostas</button></div></div></div>' +
+            '<button type="button" class="btn btn-sm btn-outline-secondary fw-bold" onclick="event.stopPropagation();this.closest(\'.tal-ficha\').querySelector(\'.tal-resps\').classList.toggle(\'hidden\')">Ver respostas</button>' +
+            '<button type="button" class="btn btn-sm btn-outline-danger fw-bold ms-auto" title="Apagar a pedido do candidato (LGPD)" onclick="event.stopPropagation();talExcluirResposta(\'' + c.cpf + '\')">🗑 Excluir respostas</button></div>' +
+            '<div class="small text-muted mt-1">Consentimento: ' + escaparHtml(c.lgpd || '—') + '</div></div></div>' +
             '<div class="tal-resps hidden mt-2"><table class="table table-sm mb-0"><thead><tr><th>Pergunta</th><th>Resposta</th><th class="text-center">Pts</th></tr></thead><tbody>' + resps + '</tbody></table></div></div>';
     }
     function talHtmlAnalise() {
@@ -5746,6 +5753,17 @@
         return talSalvarNomes({ acao: 'pessoa', pessoaId: id, pessoaNome: nome.trim() || p.nome, cpf: cpf.replace(/\D/g, '') });
     }
 
+    async function talExcluirResposta(cpfCand) {   // r248: exclusão a pedido do candidato (LGPD)
+        const c = talRes.candidatos.find(x => x.cpf === cpfCand); if (!c) return;
+        if (!confirm('Excluir as respostas de ' + c.nome + ' nesta rodada?\n\nApaga o questionário, o relato e as avaliações dos supervisores sobre essa pessoa. Não dá para desfazer.')) return;
+        try {
+            const res = await chamarApi({ action: 'talExcluirResposta', id: talAtualId, cpfCandidato: cpfCand });
+            if (!res.ok) throw new Error(talMsg(res, 'Não foi possível excluir.'));
+            talFicha = ''; alert('✅ Respostas de ' + c.nome + ' excluídas (' + res.avaliacoes + ' avaliação(ões) de supervisor também).');
+            await talCarregarLista(talAtualId); talPainel('res');
+        } catch (e) { alert('⚠️ ' + e.message); }
+    }
+
     // ---------------- PDF (geral ou ficha individual) ----------------
     async function talPDF(cpfFicha) {
         try {
@@ -5781,7 +5799,7 @@
                 if (a) { titulo('Parecer', 11); par(a.parecer); if (a.plano.length) { titulo('Plano de desenvolvimento', 11); a.plano.forEach((p, i) => par((i + 1) + '. ' + p)); } }
                 if (c.relato) { titulo('Relato', 11); par('"' + c.relato + '"', 9.2, [80, 90, 100]); }
                 titulo('Respostas', 11);
-                tabela(['Pergunta', 'Resposta'], R.definicoes.perguntas.map(q => { const o = q.ops[c.respostas[q.id]]; return [q.id + '. ' + q.t, o ? o[0] : '—']; }), { 0: { cellWidth: 115 } });
+                tabela(['Pergunta', 'Resposta'], R.definicoes.perguntas.map(q => [q.id + '. ' + q.t, talRespTxt(q, c.respostas[q.id]).txt]), { 0: { cellWidth: 115 } });
             } else {
                 const C = R.candidatos;
                 titulo(R.rodada.titulo, 15); par(C.length + ' respostas · gerado em ' + new Date().toLocaleDateString('pt-BR') + ' · Pesos: vontade ' + R.config.pesos.vontade + ', capacidade ' + R.config.pesos.capacidade + ', supervisor ' + R.config.pesos.supervisor + ', histórico ' + R.config.pesos.historico + '.', 9, [107, 123, 141]);

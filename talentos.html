@@ -65,6 +65,15 @@ h2{font-size:17px;line-height:1.3;color:var(--navy);margin-bottom:4px}
 .consent{display:flex;gap:12px;align-items:flex-start;font-size:14px;cursor:pointer;margin-top:12px;padding:12px 14px;border:2px solid var(--border);border-radius:12px}
 .consent input{width:22px;height:22px;flex:0 0 22px;margin-top:1px;accent-color:#3a8000}
 .consent.faltou{border-color:var(--red)}
+/* r248: termo LGPD e aviso de quantas opções */
+.termo{margin-top:14px;border:1px solid var(--border);border-radius:12px;background:#F7F9FB;font-size:14px}
+.termo summary{cursor:pointer;padding:11px 14px;font-weight:700;color:var(--navy,#001528);list-style:none}
+.termo summary::-webkit-details-marker{display:none}
+.termo .corpo{padding:0 14px 12px;line-height:1.5}
+.termo .corpo p{margin:8px 0}
+.termo-resumo{font-size:14px;color:var(--text-light);margin:14px 0 0;line-height:1.5}
+.qtd-op{display:inline-block;font-size:13px;font-weight:700;color:#0a3a68;background:#E8F0F8;border-radius:20px;padding:3px 11px;margin:2px 0 6px}
+.aviso-max{font-size:13px;color:var(--red);min-height:18px;margin-top:6px}
 
 textarea{width:100%;min-height:120px;border:2px solid var(--border);border-radius:12px;padding:12px 14px;font-size:14px;font-family:inherit;line-height:1.5;resize:vertical;color:var(--text)}
 textarea:focus{outline:none;border-color:var(--navy)}
@@ -75,6 +84,7 @@ textarea:focus{outline:none;border-color:var(--navy)}
 .btn:hover{background:#53AF00}
 .btn:focus-visible{outline:3px solid var(--navy);outline-offset:2px}
 .btn[disabled]{opacity:.6;cursor:wait}
+#btnProx[disabled]{cursor:not-allowed}
 .erro{background:#FDEAEA;color:#9B2C2C;border-radius:10px;padding:12px 14px;font-size:13px;margin-bottom:12px;display:none;line-height:1.5}
 .erro.visivel{display:block}
 
@@ -138,7 +148,7 @@ const PARAMS = new URLSearchParams(window.location.search);
 const RODADA = (PARAMS.get('r') || '').trim();
 const SUPTOK = (PARAMS.get('s') || '').trim();
 let Q = null, passos = [], atual = 0, ordemOps = {};
-const R = { nome: '', cpf: '', whatsapp: '', lgpd: false, resp: {}, relato: '' };
+const R = { nome: '', cpf: '', whatsapp: '', lgpd: false, lgpd2: false, resp: {}, relato: '' };
 const RODAPE = '<div class="rodape"><strong>Formula Code</strong> — Tecnologia, Gestão e Automação ao Seu Alcance</div>';
 
 function esc(s) { return String(s === null || s === undefined ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
@@ -184,7 +194,12 @@ function telaInicio(msg) {
     '<label class="rot-campo" for="f-nome">Seu nome completo</label><input class="campo" id="f-nome" autocomplete="name" maxlength="120" value="' + esc(R.nome) + '">' +
     '<label class="rot-campo" for="f-cpf">Seu CPF</label><input class="campo" id="f-cpf" inputmode="numeric" maxlength="14" value="' + esc(mascaraCpf(R.cpf)) + '">' +
     '<label class="rot-campo" for="f-whats">Seu WhatsApp (com DDD)</label><input class="campo" id="f-whats" inputmode="tel" maxlength="16" value="' + esc(mascaraFone(R.whatsapp)) + '">' +
-    '<label class="consent" id="c-lgpd"><input type="checkbox" id="f-lgpd"' + (R.lgpd ? ' checked' : '') + '><span>Aceito que a Formula Code use estas respostas para conhecer o meu perfil.</span></label>' +
+    '<p class="termo-resumo">🔒 ' + esc(Q.lgpd.resumo) + '</p>' +
+    '<details class="termo"><summary>📄 Ler os detalhes sobre os seus dados</summary><div class="corpo">' +
+    Q.lgpd.detalhes.map(d => '<p><strong>' + esc(d[0]) + ':</strong> ' + esc(d[1]) + '</p>').join('') +
+    '<p style="color:var(--text-light);font-size:12px">Versão do termo: ' + esc(Q.lgpdVersao) + '</p></div></details>' +
+    '<label class="consent" id="c-lgpd"><input type="checkbox" id="f-lgpd"' + (R.lgpd ? ' checked' : '') + '><span>' + esc(Q.lgpd.aceite1) + '</span></label>' +
+    '<label class="consent" id="c-lgpd2"><input type="checkbox" id="f-lgpd2"' + (R.lgpd2 ? ' checked' : '') + '><span>' + esc(Q.lgpd.aceite2) + '</span></label>' +
     '<div style="margin-top:16px"><button type="button" class="btn" id="btnComecar">Começar ▶</button></div></div>' + RODAPE;
   ligarOuvir();
   const cpf = document.getElementById('f-cpf'), wh = document.getElementById('f-whats');
@@ -192,11 +207,11 @@ function telaInicio(msg) {
   wh.addEventListener('input', () => { wh.value = mascaraFone(wh.value); });
   document.getElementById('btnComecar').addEventListener('click', () => {
     R.nome = document.getElementById('f-nome').value.replace(/\s+/g, ' ').trim();
-    R.cpf = soNumeros(cpf.value); R.whatsapp = soNumeros(wh.value); R.lgpd = document.getElementById('f-lgpd').checked;
+    R.cpf = soNumeros(cpf.value); R.whatsapp = soNumeros(wh.value); R.lgpd = document.getElementById('f-lgpd').checked; R.lgpd2 = document.getElementById('f-lgpd2').checked;
     if (R.nome.split(' ').length < 2) return telaInicio('Escreva o seu nome completo (nome e sobrenome).');
     if (!cpfValido(R.cpf)) return telaInicio('O CPF não está certo. Confira os números.');
     if (R.whatsapp.length < 10) return telaInicio('Coloque o seu WhatsApp com o DDD.');
-    if (!R.lgpd) return telaInicio('Marque a caixa de aceite para continuar.');
+    if (!R.lgpd || !R.lgpd2) { telaInicio('Para participar, marque as duas caixas de aceite.'); if (!R.lgpd) document.getElementById('c-lgpd').classList.add('faltou'); if (!R.lgpd2) document.getElementById('c-lgpd2').classList.add('faltou'); return; }
     atual = 0; mostrarPasso();
   });
 }
@@ -223,20 +238,40 @@ function mostrarPasso() {
     const q = Q.perguntas.find(x => x.id === p);
     const ordem = q.emb ? ordemOps[q.id] : q.ops.map((_, i) => i);
     const marcado = R.resp[q.id];
+    const multi = q.multi || 0, marcados = multi ? (Array.isArray(marcado) ? marcado : []) : [];
+    const ehMarcado = i => multi ? marcados.indexOf(i) > -1 : marcado === i;
+    const qtdTxt = multi ? 'Marque até ' + multi + ' opções' : 'Escolha 1 opção';
     const cls = q.lista ? 'lista' : (q.ops.length === 4 ? '' : 'lista tres');
     const opsHtml = '<div class="opcoes ' + cls + '">' + ordem.map(i => {
       const o = q.ops[i];
-      return '<button type="button" class="op' + (marcado === i ? ' marcado' : '') + '" data-v="' + i + '">' + (o[1] && !q.lista ? '<span class="face" aria-hidden="true">' + o[1] + '</span>' : '') + '<span class="op-txt">' + esc(o[0]) + '</span></button>';
+      return '<button type="button" class="op' + (ehMarcado(i) ? ' marcado' : '') + '" data-v="' + i + '" aria-pressed="' + ehMarcado(i) + '">' + (o[1] && !q.lista ? '<span class="face" aria-hidden="true">' + o[1] + '</span>' : '') + '<span class="op-txt">' + esc(o[0]) + '</span></button>';
     }).join('') + '</div>';
-    const textoFalado = (q.frase ? 'Quanto esta frase tem a ver com você? ' : '') + q.t + '. ' + ordem.map(i => q.ops[i][0]).join('. ');
+    const textoFalado = (q.frase ? 'Quanto esta frase tem a ver com você? ' : '') + q.t + '. ' + qtdTxt + '. ' + ordem.map(i => q.ops[i][0]).join('. ');
     raiz.innerHTML = progressoHtml() + '<div class="card pergunta"><div class="sobre">' + esc(Q.blocos[q.b]) + '</div>' +
       (q.frase ? '<p class="dica" style="margin:0 0 4px">Quanto esta frase tem a ver com você?</p><h2 class="q">“' + esc(q.t) + '”</h2>' : '<h2 class="q">' + esc(q.t) + '</h2>') +
-      botaoOuvir(textoFalado) + opsHtml + '</div>' + nav('') + RODAPE;
-    raiz.querySelectorAll('.op').forEach(b => b.addEventListener('click', function () {
-      raiz.querySelectorAll('.op').forEach(x => x.classList.remove('marcado')); this.classList.add('marcado');
-      R.resp[q.id] = Number(this.dataset.v);
-      setTimeout(() => { atual++; mostrarPasso(); }, 280);
-    }));
+      '<div class="qtd-op">' + (multi ? '☑️ ' : '👉 ') + qtdTxt + '</div>' + botaoOuvir(textoFalado) + opsHtml +
+      (multi ? '<div class="aviso-max" id="avisoMax" role="status"></div>' : '') + '</div>' + nav(multi ? 'Continuar →' : '') + RODAPE;
+    if (multi) {   // r248: várias escolhas (até "multi"); avança pelo botão Continuar
+      const prx = document.getElementById('btnProx'), aviso = document.getElementById('avisoMax');
+      const atualizar = () => { prx.disabled = !(R.resp[q.id] || []).length; };
+      atualizar();
+      raiz.querySelectorAll('.op').forEach(b => b.addEventListener('click', function () {
+        const v = Number(this.dataset.v), lst = (R.resp[q.id] || []).slice(), k = lst.indexOf(v);
+        aviso.textContent = '';
+        if (k > -1) lst.splice(k, 1);
+        else if (lst.length >= multi) { aviso.textContent = 'Você pode marcar até ' + multi + '. Desmarque uma para escolher outra.'; return; }
+        else lst.push(v);
+        R.resp[q.id] = lst;
+        this.classList.toggle('marcado', lst.indexOf(v) > -1); this.setAttribute('aria-pressed', lst.indexOf(v) > -1);
+        atualizar();
+      }));
+    } else {
+      raiz.querySelectorAll('.op').forEach(b => b.addEventListener('click', function () {
+        raiz.querySelectorAll('.op').forEach(x => { x.classList.remove('marcado'); x.setAttribute('aria-pressed', 'false'); }); this.classList.add('marcado'); this.setAttribute('aria-pressed', 'true');
+        R.resp[q.id] = Number(this.dataset.v);
+        setTimeout(() => { atual++; mostrarPasso(); }, 280);
+      }));
+    }
   }
   window.scrollTo(0, 0); ligarOuvir();
   const v = document.getElementById('btnVoltar');
@@ -248,10 +283,10 @@ function mostrarPasso() {
 }
 function salvarTexto() { const t = document.getElementById('txt'); if (t) R.relato = t.value; }
 async function enviar() {
-  const falta = Q.perguntas.find(q => R.resp[q.id] === undefined);
+  const falta = Q.perguntas.find(q => R.resp[q.id] === undefined || (q.multi && !(R.resp[q.id] || []).length));
   if (falta) { atual = passos.indexOf(falta.id); return mostrarPasso(); }
   const btn = document.getElementById('btnEnviar'); btn.disabled = true; btn.textContent = '⏳ Enviando...';
-  const r = await api('talResponder', { r: RODADA, nome: R.nome, cpf: R.cpf, whatsapp: R.whatsapp, lgpd: R.lgpd, respostas: R.resp, relato: R.relato });
+  const r = await api('talResponder', { r: RODADA, nome: R.nome, cpf: R.cpf, whatsapp: R.whatsapp, lgpd: R.lgpd, lgpdCruzamento: R.lgpd2, respostas: R.resp, relato: R.relato });
   if (r && r.ok) return telaEstado('🙌', 'Obrigado!', 'Recebemos suas respostas. Quando surgirem oportunidades, entraremos em contato.');
   if (r && r.jaRespondeu) return telaEstado('✅', 'Você já respondeu', 'Este CPF já respondeu este questionário. Obrigado!');
   if (r && r.encerrado) return telaEstado('🔒', 'Questionário encerrado', esc(r.erro));

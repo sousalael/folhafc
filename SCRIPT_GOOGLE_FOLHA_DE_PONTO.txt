@@ -225,6 +225,7 @@ function doPost(e) {
     else if (action === 'talSupLinkExcluir') { result = talSupLinkExcluir(data, data.cpf); }
     else if (action === 'talNomes') { result = talNomes(data, data.cpf); }
     else if (action === 'talNomesSalvar') { result = talNomesSalvar(data, data.cpf); }
+    else if (action === 'talExcluirResposta') { result = talExcluirResposta(data, data.cpf); }   // r248
     else if (action === 'talAbrir') { result = talAbrir(data); }               // público (link da rodada)
     else if (action === 'talResponder') { result = talResponder(data); }       // público (link da rodada)
     else if (action === 'talSupAbrir') { result = talSupAbrir(data); }         // público (link pessoal do supervisor)
@@ -1082,7 +1083,7 @@ function diagnosticoDesempenho(cpf) {
   return { success: true, msAbrirPlanilha: msAbrir, abas: abas };
 }
 
-const VERSAO_SCRIPT = '2026-12-28-r247';
+const VERSAO_SCRIPT = '2026-12-28-r248';
 function getVersaoScript() { return { versao: VERSAO_SCRIPT }; }
 
 // Permite verificar a versao publicada ABRINDO A URL DIRETO NO NAVEGADOR,
@@ -1123,7 +1124,7 @@ function doGet(e) {
     'basObterConfig', 'basSalvarConfig', 'basCandidatos', 'basCriar', 'basListar', 'basAlterarStatus',   // r238
     'basResultados', 'basGerarAnalise', 'basAcaoSalvar', 'basAcaoExcluir', 'basAbrir', 'basVerificar', 'basResponder',
     'talListar', 'talCriar', 'talAlterarStatus', 'talSalvarConfig', 'talResultados', 'talGerarAnalise',   // r247
-    'talSupCandidatos', 'talSupLinkCriar', 'talSupLinkExcluir', 'talNomes', 'talNomesSalvar',
+    'talSupCandidatos', 'talSupLinkCriar', 'talSupLinkExcluir', 'talNomes', 'talNomesSalvar', 'talExcluirResposta',
     'talAbrir', 'talResponder', 'talSupAbrir', 'talSupResponder'
   ];
   return ContentService.createTextOutput(JSON.stringify({
@@ -11451,7 +11452,7 @@ var TAL_BLOCOS = {
 };
 var TAL_Q = [
   { id: 'A1', b: 'A', t: 'Você gostaria de ter mais responsabilidade nos inventários, além de contar?', ops: [['Sim, muito', 4, '😀'], ['Um pouco', 2, '🙂'], ['Não, estou bem assim', 0, '😐']] },
-  { id: 'A2', b: 'A', t: 'O que você mais quer?', semPts: true, ops: [['Aprender mais', null, '📚'], ['Ajudar a organizar a equipe', null, '🤝'], ['Ganhar mais', null, '💰'], ['Ser reconhecido(a)', null, '⭐']] },
+  { id: 'A2', b: 'A', t: 'O que mais te motiva a crescer?', semPts: true, multi: 2, ops: [['Aprender mais', null, '📚'], ['Ajudar a organizar a equipe', null, '🤝'], ['Ganhar mais', null, '💰'], ['Ser reconhecido(a)', null, '⭐']] },
   { id: 'A3', b: 'A', t: 'Daqui a 2 anos, você se vê trabalhando com inventário?', ops: [['Sim', 4, '😀'], ['Talvez', 2, '🤔'], ['Não', 0, '😐']] },
   { id: 'A4', b: 'A', t: 'Você topa aprender coisas novas, mesmo que no começo seja difícil?', ops: [['Sim', 4, '😀'], ['Depende', 2, '🤔'], ['Prefiro fazer o que já sei', 0, '😐']] },
   { id: 'A5', b: 'A', t: 'Se tiver um treinamento num dia sem inventário, você participaria?', ops: [['Sim, com certeza', 4, '😀'], ['Se der no meu horário', 2, '🤔'], ['Não', 0, '😐']] },
@@ -11482,6 +11483,23 @@ var TAL_Q = [
   { id: 'E5', b: 'E', t: 'Chego sempre no horário combinado.', frase: true, traco: 'Pontualidade', ops: TAL_ESC_JEITO },
   { id: 'E6', b: 'E', t: 'Quando erro, eu assumo.', frase: true, traco: 'Responsabilidade', ops: TAL_ESC_JEITO }
 ];
+// r248: termo de consentimento (LGPD). Ao mudar o texto, suba a versão: cada resposta grava a versão aceita.
+var TAL_LGPD_VERSAO = '2026-12-28';
+var TAL_LGPD = {
+  aceite1: 'Li e concordo com o uso dos meus dados para o Programa de Talentos da Formula Code.',
+  aceite2: 'Autorizo cruzar as minhas respostas com o meu histórico de participação nos inventários e com a avaliação do supervisor.',
+  resumo: 'Usamos seu nome, CPF, WhatsApp e respostas só para o Programa de Talentos. Só a Diretoria vê. Você pode pedir para apagar quando quiser.',
+  detalhes: [
+    ['Quem é o responsável', 'Formula Code Tecnologia, Gestão e Automação.'],
+    ['Quais dados coletamos', 'Nome completo, CPF, WhatsApp, as suas respostas a este questionário e o relato, se você escrever.'],
+    ['Para que usamos', 'Para conhecer quem tem interesse e potencial para assumir mais responsabilidades nas operações e para entrar em contato quando surgirem oportunidades.'],
+    ['Cruzamento de informações', 'Se você autorizar, as respostas são comparadas com o seu histórico de participação nos inventários da Formula Code e com a avaliação de supervisores que trabalharam com você.'],
+    ['Quem vê', 'Somente a Diretoria da Formula Code. Os dados não são compartilhados com clientes nem com outras empresas.'],
+    ['Por quanto tempo guardamos', 'Por até 2 anos a partir da resposta.'],
+    ['Seus direitos', 'Você pode, a qualquer momento, pedir para ver, corrigir ou apagar as suas respostas e retirar este consentimento, pelo e-mail lael@formulacode.tec.br.'],
+    ['Participação voluntária', 'Responder não é obrigatório. Não responder, ou pedir para apagar, não muda nada na sua relação com a Formula Code.']
+  ]
+};
 var TAL_RELATO = 'Conte uma vez em que você ajudou a resolver um problema num inventário.';
 var TAL_COMPETENCIAS = ['Qualidade', 'Comunicação', 'Liderança', 'Ética', 'Resolução'];
 var TAL_SUP_Q = [
@@ -11636,6 +11654,7 @@ function talHistDoCpf(cpf, mapa, hist) {
 }
 
 // ---------- Cálculo da nota de um candidato (puro) ----------
+function talLista(v) { return v === null || v === undefined || v === '' ? [] : (Array.isArray(v) ? v : [v]).map(Number); }   // r248: resposta única ou múltipla
 function talCalcular(resp, sups, hist, cfg) {
   var porId = {}; TAL_Q.forEach(function (q) { porId[q.id] = q; });
   var pts = function (id) { var q = porId[id], v = resp[id]; return (q && v !== null && v !== undefined && q.ops[v]) ? q.ops[v][1] : null; };
@@ -11667,9 +11686,10 @@ function talCalcular(resp, sups, hist, cfg) {
   var P = cfg.pesos, somaP = P.vontade + P.capacidade + P.historico + (supNota === null ? 0 : P.supervisor);
   var nota = somaP ? (vontade * P.vontade + capacidade * P.capacidade + histNota * P.historico + (supNota === null ? 0 : supNota * P.supervisor)) / somaP : 0;
   var disp = { viajar: resp.C1 === null || resp.C1 === undefined ? null : ['Sim', 'Às vezes', 'Não'][resp.C1], fimDeSemana: resp.C4 === null || resp.C4 === undefined ? null : ['Sim', 'Às vezes', 'Não'][resp.C4] };
-  var motivacao = (resp.A2 !== null && resp.A2 !== undefined && porId.A2.ops[resp.A2]) ? porId.A2.ops[resp.A2][0] : '';
+  var motivos = talLista(resp.A2).filter(function (v) { return porId.A2.ops[v]; }).map(function (v) { return porId.A2.ops[v][0]; });
+  var motivacao = motivos.join(' + ');
   var R = { vontade: Math.round(vontade), capacidade: Math.round(capacidade), supervisor: supNota === null ? null : Math.round(supNota), historico: Math.round(histNota),
-            nota: Math.round(nota), competencias: competencias, tracos: tracos, situacoes: Math.round(dPct), jeito: Math.round(ePct), disponibilidade: disp, motivacao: motivacao,
+            nota: Math.round(nota), competencias: competencias, tracos: tracos, situacoes: Math.round(dPct), jeito: Math.round(ePct), disponibilidade: disp, motivacao: motivacao, motivos: motivos,
             avaliacoesSup: validas.length, supIndicaJa: s4.some(function (v) { return v === 4; }), supIndica: s4.some(function (v) { return v >= 2; }), supNaoIndica: s4.length > 0 && s4.every(function (v) { return v === 0; }) };
   // Nível indicado (um degrau por vez a partir da função mais alta já exercida no B.I.)
   var L = cfg.limites, inv = hist ? hist.inventarios : 0, exerc = hist ? hist.nivelExercido : 0;
@@ -11780,8 +11800,8 @@ function talAbrir(dados) {
     var d = diagDados(dados), rod = talRodada(d.r);
     if (!rod) return { ok: false, erro: 'Link inválido. Peça um novo link para a Formula Code.' };
     if (rod.Status !== 'ABERTO') return { ok: false, encerrado: true, erro: 'Este questionário já foi encerrado. Obrigado pelo interesse!' };
-    return { ok: true, titulo: rod.Titulo, blocos: TAL_BLOCOS, relato: TAL_RELATO, maxTexto: TAL_MAX_TEXTO,
-             perguntas: TAL_Q.map(function (q) { return { id: q.id, b: q.b, t: q.t, lista: !!q.lista, emb: !!q.emb, frase: !!q.frase, ops: q.ops.map(function (o) { return [o[0], o[2] || '']; }) }; }) };
+    return { ok: true, titulo: rod.Titulo, blocos: TAL_BLOCOS, relato: TAL_RELATO, maxTexto: TAL_MAX_TEXTO, lgpd: TAL_LGPD, lgpdVersao: TAL_LGPD_VERSAO,
+             perguntas: TAL_Q.map(function (q) { return { id: q.id, b: q.b, t: q.t, lista: !!q.lista, emb: !!q.emb, frase: !!q.frase, multi: q.multi || 0, ops: q.ops.map(function (o) { return [o[0], o[2] || '']; }) }; }) };
   } catch (e) { Logger.log('talAbrir: ' + e.message); return { ok: false, erro: 'Não foi possível abrir agora. Tente de novo daqui a pouco.' }; }
 }
 function talResponder(dados) {
@@ -11794,10 +11814,19 @@ function talResponder(dados) {
     if (nome.split(' ').filter(String).length < 2) return { ok: false, erro: 'Escreva o seu nome completo.' };
     if (!talCpfValido(cpfC)) return { ok: false, erro: 'O CPF não está certo. Confira os números.' };
     if (whats.length < 10 || whats.length > 13) return { ok: false, erro: 'O WhatsApp não está certo. Coloque com o DDD.' };
-    if (d.lgpd !== true) return { ok: false, erro: 'Marque a caixa de aceite para continuar.' };
+    if (d.lgpd !== true || d.lgpdCruzamento !== true) return { ok: false, erro: 'Marque as duas caixas de aceite para continuar.' };
     var r = d.respostas || {}, limpo = {};
     for (var i = 0; i < TAL_Q.length; i++) {
-      var q = TAL_Q[i], v = parseInt(r[q.id], 10);
+      var q = TAL_Q[i];
+      if (r[q.id] === undefined || r[q.id] === null || r[q.id] === '') return { ok: false, erro: 'Responda todas as perguntas antes de enviar.' };
+      if (q.multi) {   // r248: até N escolhas
+        var lst = Array.isArray(r[q.id]) ? r[q.id] : [r[q.id]], vist = {}, ok = [];
+        lst.forEach(function (x) { var n = parseInt(x, 10); if (!isNaN(n) && n >= 0 && n < q.ops.length && !vist[n]) { vist[n] = 1; ok.push(n); } });
+        if (!ok.length || ok.length > q.multi || ok.length !== lst.length) return { ok: false, erro: 'Na pergunta "' + q.t + '", marque de 1 a ' + q.multi + ' opções.' };
+        limpo[q.id] = ok.sort(function (a, b) { return a - b; });
+        continue;
+      }
+      var v = parseInt(r[q.id], 10);
       if (isNaN(v) || v < 0 || v >= q.ops.length) return { ok: false, erro: 'Responda todas as perguntas antes de enviar.' };
       limpo[q.id] = v;
     }
@@ -11805,7 +11834,7 @@ function talResponder(dados) {
     lock.waitLock(20000);
     var ja = diagLer(TAL_ABA_RESP, TAL_CAB_RESP).some(function (x) { return x.Rodada_ID === rod.ID && normalizarCPF(x.CPF) === cpfC; });
     if (ja) return { ok: false, jaRespondeu: true, erro: 'Este CPF já respondeu. Obrigado!' };
-    diagAba(TAL_ABA_RESP, TAL_CAB_RESP).appendRow([diagNovoId('tq', 14), rod.ID, "'" + cpfC, nome, "'" + whats, new Date(), lidJsonGravar(limpo), relato, 'Aceito em ' + Utilities.formatDate(new Date(), 'America/Fortaleza', 'dd/MM/yyyy HH:mm:ss')]);
+    diagAba(TAL_ABA_RESP, TAL_CAB_RESP).appendRow([diagNovoId('tq', 14), rod.ID, "'" + cpfC, nome, "'" + whats, new Date(), lidJsonGravar(limpo), relato, 'Aceito em ' + Utilities.formatDate(new Date(), 'America/Fortaleza', 'dd/MM/yyyy HH:mm:ss') + ' · uso dos dados + cruzamento com histórico e supervisor · termo v' + TAL_LGPD_VERSAO]);
     return { ok: true };
   } catch (e) { Logger.log('talResponder: ' + e.message); return { ok: false, erro: 'Não foi possível enviar agora. Tente de novo daqui a pouco.' }; }
   finally { try { lock.releaseLock(); } catch (e2) {} }
@@ -11941,7 +11970,7 @@ function talMontar(id, cpf) {
     var calc = talCalcular(r, sups, h, cfg);
     if (!colabs[c]) calc.alertas.push('CPF não está no cadastro de Colaboradores.');
     return {
-      cpf: c, nome: String(x.Nome || ''), whatsapp: String(x.WhatsApp || ''), respondidoEm: diagDataBR(x.Respondido_em), relato: String(x.Relato || ''),
+      cpf: c, nome: String(x.Nome || ''), whatsapp: String(x.WhatsApp || ''), respondidoEm: diagDataBR(x.Respondido_em), relato: String(x.Relato || ''), lgpd: String(x.LGPD || ''),
       noCadastro: !!colabs[c], respostas: r, supervisores: sups, historico: h, calc: calc
     };
   });
@@ -11962,9 +11991,30 @@ function talResultados(dados, cpf) {
       ok: true, rodada: { id: m.rod.ID, titulo: m.rod.Titulo, status: m.rod.Status, criadoEm: diagDataBR(m.rod.Criado_em) },
       config: m.cfg, candidatos: m.candidatos, links: m.links, erroHistorico: m.erroHistorico,
       analise: lidJsonLer(m.rod.Analise), analiseEm: diagDataBR(m.rod.Analise_em),
-      definicoes: { perguntas: TAL_Q.map(function (q) { return { id: q.id, b: q.b, t: q.t, ops: q.ops.map(function (o) { return [o[0], o[1]]; }) }; }), blocos: TAL_BLOCOS, relato: TAL_RELATO, supPerguntas: TAL_SUP_Q }
+      definicoes: { perguntas: TAL_Q.map(function (q) { return { id: q.id, b: q.b, t: q.t, multi: q.multi || 0, ops: q.ops.map(function (o) { return [o[0], o[1]]; }) }; }), blocos: TAL_BLOCOS, relato: TAL_RELATO, supPerguntas: TAL_SUP_Q }
     };
   } catch (e) { return { ok: false, erro: e.message }; }
+}
+
+// r248: exclusão a pedido do candidato (LGPD) — apaga a resposta e as avaliações de supervisores sobre ele nesta rodada
+function talExcluirResposta(dados, cpf) {
+  var lock = LockService.getScriptLock();
+  try {
+    diagExigirDiretor(cpf);
+    var d = diagDados(dados), alvo = normalizarCPF(d.cpfCandidato);
+    if (!d.id || alvo.length !== 11) return { ok: false, erro: 'Informe a rodada e o candidato.' };
+    lock.waitLock(20000);
+    var apagar = function (aba, cab, filtro) {
+      var lin = diagLer(aba, cab).filter(filtro).map(function (x) { return x.linha; }).sort(function (a, b) { return b - a; });
+      var sh = diagAba(aba, cab); lin.forEach(function (l) { sh.deleteRow(l); });
+      return lin.length;
+    };
+    var n = apagar(TAL_ABA_RESP, TAL_CAB_RESP, function (x) { return x.Rodada_ID === d.id && normalizarCPF(x.CPF) === alvo; });
+    if (!n) return { ok: false, erro: 'Resposta não encontrada.' };
+    var a = apagar(TAL_ABA_SUPA, TAL_CAB_SUPA, function (x) { return x.Rodada_ID === d.id && normalizarCPF(x.Cand_CPF) === alvo; });
+    return { ok: true, respostas: n, avaliacoes: a };
+  } catch (e) { return { ok: false, erro: e.message }; }
+  finally { try { lock.releaseLock(); } catch (e2) {} }
 }
 
 // ---------- Tela "Normalizar nomes" ----------
