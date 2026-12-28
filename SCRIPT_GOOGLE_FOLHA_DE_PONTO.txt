@@ -1083,7 +1083,7 @@ function diagnosticoDesempenho(cpf) {
   return { success: true, msAbrirPlanilha: msAbrir, abas: abas };
 }
 
-const VERSAO_SCRIPT = '2026-12-28-r248';
+const VERSAO_SCRIPT = '2026-12-28-r249';
 function getVersaoScript() { return { versao: VERSAO_SCRIPT }; }
 
 // Permite verificar a versao publicada ABRINDO A URL DIRETO NO NAVEGADOR,
@@ -11644,13 +11644,45 @@ function talMapaNomes() {
   });
   return { linhas: linhas, porChave: porChave, pessoas: pessoas };
 }
-function talHistDoCpf(cpf, mapa, hist) {
-  var lista = [];
+// r249: vínculo automático CPF -> Nome Reduzido (aba Colaboradores) -> nome no B.I.
+// O automático prevalece; o manual (tela de exceções) só acrescenta grafias que não sejam o Nome Reduzido de outro CPF.
+function talAutoNomes(colabs, hist) {
+  var porRed = {}, porCpf = {}, porChave = {}, repetidos = {}, semPar = [];
+  colabs.forEach(function (c) { var k = biFinNorm_(c.apelido); if (k) (porRed[k] = porRed[k] || []).push(c); });
+  Object.keys(porRed).forEach(function (k) {
+    var l = porRed[k];
+    if (l.length > 1) { repetidos[k] = l.map(function (c) { return c.cpf; }); l.forEach(function (c) { porCpf[c.cpf] = { status: 'REPETIDO', chave: k }; }); return; }
+    var c = l[0];
+    if (hist && hist.nomes[k]) { porCpf[c.cpf] = { status: 'AUTO', chave: k }; porChave[k] = c.cpf; }
+    else { porCpf[c.cpf] = { status: 'SEM_PAR', chave: k }; semPar.push(c); }
+  });
+  colabs.forEach(function (c) { if (!porCpf[c.cpf]) porCpf[c.cpf] = { status: 'SEM_REDUZIDO', chave: '' }; });
+  return { porCpf: porCpf, porChave: porChave, repetidos: repetidos, semPar: semPar };
+}
+function talHistDoCpf(cpf, mapa, hist, auto) {
+  var lista = [], vistos = {}, origem = {};
+  var a = auto && auto.porCpf[cpf];
+  if (a && a.status === 'AUTO' && hist.nomes[a.chave]) { lista.push(hist.nomes[a.chave]); vistos[a.chave] = 1; origem[a.chave] = 'automático'; }
   Object.keys(mapa.pessoas).forEach(function (id) {
     var p = mapa.pessoas[id];
-    if (p.cpf && p.cpf === cpf) p.chaves.forEach(function (ch) { if (hist.nomes[ch]) lista.push(hist.nomes[ch]); });
+    if (!p.cpf || p.cpf !== cpf) return;
+    p.chaves.forEach(function (ch) {
+      if (vistos[ch] || !hist.nomes[ch]) return;
+      if (auto && auto.porChave[ch] && auto.porChave[ch] !== cpf) return;   // é o Nome Reduzido de outro CPF: o automático vale
+      lista.push(hist.nomes[ch]); vistos[ch] = 1; origem[ch] = 'manual';
+    });
   });
-  return talResumoHist(lista);
+  var r = talResumoHist(lista);
+  if (r) r.origens = lista.map(function (o) { return origem[biFinNorm_(o.nome)] || 'manual'; });
+  return r;
+}
+function talMotivoSemHist(cpf, auto) {
+  var a = auto && auto.porCpf[cpf];
+  if (!a) return 'CPF não está na aba Colaboradores: sem Nome Reduzido para buscar o histórico.';
+  if (a.status === 'REPETIDO') return 'O Nome Reduzido "' + a.chave + '" está em mais de um CPF no cadastro: corrija a aba Colaboradores ou vincule em "Normalizar nomes".';
+  if (a.status === 'SEM_PAR') return 'O Nome Reduzido "' + a.chave + '" não aparece no B.I.: confira a grafia no cadastro ou vincule em "Normalizar nomes".';
+  if (a.status === 'SEM_REDUZIDO') return 'Sem Nome Reduzido no cadastro: preencha na aba Colaboradores ou vincule em "Normalizar nomes".';
+  return 'Sem histórico no B.I.';
 }
 
 // ---------- Cálculo da nota de um candidato (puro) ----------
@@ -11737,7 +11769,7 @@ function talCalcular(resp, sups, hist, cfg) {
   if (!R.avaliacoesSup) al.push('Ainda sem avaliação de supervisor.');
   if (R.supNaoIndica) al.push('Supervisor(es) não indicam para mais responsabilidade.');
   if (R.supervisor !== null && Math.abs(R.supervisor - R.capacidade) >= 30) al.push('A nota do supervisor (' + R.supervisor + ') destoa da capacidade no questionário (' + R.capacidade + ').');
-  if (!hist) al.push('Sem histórico vinculado: abra "Normalizar nomes".');
+  if (!hist) al.push('Sem histórico no B.I.');
   R.alertas = al;
   return R;
 }
@@ -11960,14 +11992,15 @@ function talMontar(id, cpf) {
   var colabs = {}; talColaboradores().forEach(function (c) { colabs[c.cpf] = c; });
   var hist = null, erroHist = '';
   try { hist = talHistoricoNomes(cpf); } catch (eH) { erroHist = eH.message; }
-  var mapa = talMapaNomes();
+  var mapa = talMapaNomes(), auto = talAutoNomes(talColaboradores(), hist);
   var cands = resps.map(function (x) {
     var c = normalizarCPF(x.CPF), r = lidJsonLer(x.Respostas) || {};
     var sups = avals.filter(function (a) { return normalizarCPF(a.Cand_CPF) === c; }).map(function (a) {
       return { sup: String(a.Sup_Nome || ''), na: a.Nao_avaliou === 'SIM', s: [a.S1, a.S2, a.S3, a.S4].map(Number) };
     });
-    var h = hist ? talHistDoCpf(c, mapa, hist) : null;
+    var h = hist ? talHistDoCpf(c, mapa, hist, auto) : null;
     var calc = talCalcular(r, sups, h, cfg);
+    if (hist && !h) { var ix = calc.alertas.indexOf('Sem histórico no B.I.'); if (ix > -1) calc.alertas[ix] = talMotivoSemHist(c, auto); }
     if (!colabs[c]) calc.alertas.push('CPF não está no cadastro de Colaboradores.');
     return {
       cpf: c, nome: String(x.Nome || ''), whatsapp: String(x.WhatsApp || ''), respondidoEm: diagDataBR(x.Respondido_em), relato: String(x.Relato || ''), lgpd: String(x.LGPD || ''),
@@ -12022,16 +12055,17 @@ function talNomes(dados, cpf) {
   try {
     diagExigirDiretor(cpf);
     var hist = talHistoricoNomes(cpf), mapa = talMapaNomes();
+    var colabsT = talColaboradores(), auto = talAutoNomes(colabsT, hist);
     var difs = {};
     diagLer(TAL_ABA_DIF, TAL_CAB_DIF).forEach(function (r) { difs[r.Chave_A + '|' + r.Chave_B] = 1; difs[r.Chave_B + '|' + r.Chave_A] = 1; });
     var nomes = Object.keys(hist.nomes).map(function (ch) {
       var o = hist.nomes[ch], ms = Object.keys(o.meses).sort(), reg = mapa.porChave[ch];
       return { chave: ch, nome: o.nome, inventarios: Object.keys(o.inv).length, primeiro: ms[0] || '', ultimo: ms[ms.length - 1] || '',
                setores: Object.keys(o.setores).sort(function (a, b) { return o.setores[b] - o.setores[a]; }).slice(0, 4),
-               status: reg ? reg.Status : '', pessoaId: reg ? String(reg.Pessoa_ID || '') : '' };
+               status: reg ? reg.Status : '', pessoaId: reg ? String(reg.Pessoa_ID || '') : '', autoCpf: auto.porChave[ch] || '' };
     });
     var canon = {}; nomes.forEach(function (n) { canon[n.chave] = talCanon(n.nome); });
-    var livres = nomes.filter(function (n) { return !n.status; });
+    var livres = nomes.filter(function (n) { return !n.status && !n.autoCpf; });   // r249: só o que o automático não resolveu
     // Grupos de nomes livres parecidos (união)
     var pai = {}; livres.forEach(function (n) { pai[n.chave] = n.chave; });
     var raiz = function (k) { while (pai[k] !== k) { pai[k] = pai[pai[k]]; k = pai[k]; } return k; };
@@ -12042,7 +12076,7 @@ function talNomes(dados, cpf) {
     }
     var gruposMap = {};
     livres.forEach(function (n) { var r = raiz(n.chave); (gruposMap[r] = gruposMap[r] || []).push(n); });
-    var colabs = talColaboradores();
+    var colabs = colabsT;
     var canonColab = colabs.map(function (c) { return talCanon(c.nome); });
     var sugereCpf = function (lista) {
       for (var x = 0; x < lista.length; x++) for (var y = 0; y < colabs.length; y++) if (talParecidos(canon[lista[x].chave], canonColab[y])) return colabs[y].cpf;
@@ -12074,13 +12108,26 @@ function talNomes(dados, cpf) {
     var ignorados = nomes.filter(function (n) { return n.status === 'IGNORAR'; });
     // Candidatos (de todas as rodadas) sem histórico vinculado
     var cpfsComPessoa = {}; pessoasLista.forEach(function (P) { if (P.cpf) cpfsComPessoa[P.cpf] = 1; });
+    Object.keys(auto.porCpf).forEach(function (c) { if (auto.porCpf[c].status === 'AUTO') cpfsComPessoa[c] = 1; });
+    // r249: colaboradores cujo Nome Reduzido não resolve (repetido ou sem par no B.I.), com nomes parecidos para vincular
+    var nomesLivresOuSoltos = nomes.filter(function (n) { return n.status !== 'IGNORAR' && !n.autoCpf; });
+    var excecoes = colabs.filter(function (c) { var a = auto.porCpf[c.cpf]; return a.status !== 'AUTO' && !cpfsComPessoa[c.cpf] && c.perfil !== 'DIRETOR'; }).map(function (c) {
+      var a = auto.porCpf[c.cpf], tr = talCanon(c.apelido || c.nome), tn = talCanon(c.nome);
+      var sug = nomesLivresOuSoltos.filter(function (n) { return (tr && talParecidos(tr, canon[n.chave])) || talParecidos(tn, canon[n.chave]); })
+        .map(function (n) { return { n: n, d: tr ? talLev(tr, canon[n.chave]) : 9, d2: talLev(tn, canon[n.chave]) }; })   // primeiro o mais parecido com o Nome Reduzido
+        .sort(function (x, y) { return x.d - y.d || x.d2 - y.d2 || y.n.inventarios - x.n.inventarios; }).slice(0, 6).map(function (o) { return o.n.chave; });
+      return { cpf: c.cpf, nome: c.nome, reduzido: c.apelido, perfil: c.perfil, motivo: a.status, sugestoes: sug };
+    }).sort(function (x, y) { return (y.sugestoes.length > 0) - (x.sugestoes.length > 0) || x.nome.localeCompare(y.nome, 'pt-BR'); });
     var semVinc = {};
     diagLer(TAL_ABA_RESP, TAL_CAB_RESP).forEach(function (x) {
-      var c = normalizarCPF(x.CPF); if (cpfsComPessoa[c] || semVinc[c]) return;
+      var c = normalizarCPF(x.CPF); if (cpfsComPessoa[c] || semVinc[c] || excecoes.some(function (e) { return e.cpf === c; })) return;
       var tc = talCanon(x.Nome), sug = nomes.filter(function (n) { return n.status !== 'IGNORAR' && talParecidos(tc, canon[n.chave]); }).slice(0, 6).map(function (n) { return n.chave; });
       semVinc[c] = { cpf: c, nome: String(x.Nome || ''), sugestoes: sug };
     });
-    return { ok: true, total: nomes.length, vinculados: nomes.filter(function (n) { return n.status === 'PESSOA'; }).length,
+    return { ok: true, total: nomes.length, vinculados: nomes.filter(function (n) { return n.status === 'PESSOA' && !n.autoCpf; }).length,
+             automaticos: nomes.filter(function (n) { return n.autoCpf; }).length, colabTotal: colabs.length,
+             repetidos: Object.keys(auto.repetidos).map(function (k) { return { reduzido: k, cpfs: auto.repetidos[k].length }; }),
+             excecoes: excecoes,
              grupos: grupos, soltos: soltos, pessoas: pessoas, ignorados: ignorados, nomes: nomes,
              colaboradores: colabs.map(function (c) { return { cpf: c.cpf, nome: c.nome }; }),
              candidatosSemVinculo: Object.keys(semVinc).map(function (k) { return semVinc[k]; }) };
@@ -12113,6 +12160,9 @@ function talNomesSalvar(dados, cpf) {
         var outra = Object.keys(mapa.pessoas).filter(function (k) { return k !== pid && mapa.pessoas[k].cpf === pcpf; })[0];
         if (outra) { pid = outra; P = mapa.pessoas[outra]; }
       }
+      var autoJ = talAutoNomes(talColaboradores(), talHistoricoNomes(cpf));
+      var conflito = chaves.filter(function (ch) { return autoJ.porChave[ch] && autoJ.porChave[ch] !== pcpf; })[0];
+      if (conflito) return { ok: false, erro: '"' + conflito + '" é o Nome Reduzido de outro colaborador no cadastro e já é vinculado automaticamente a ele.' };
       if (!pid) pid = diagNovoId('tp', 10);
       chaves.forEach(function (ch) { gravar(ch, pid, pnome, pcpf, 'PESSOA'); });
       if (P) P.chaves.forEach(function (ch) { if (chaves.indexOf(ch) < 0) gravar(ch, pid, pnome, pcpf, 'PESSOA'); });
