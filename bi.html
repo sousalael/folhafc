@@ -629,18 +629,23 @@ function passaGlobais(db, ef, i) {
 function totaisCardsPrincipais(db, cascata, mesesSel) {
     const ef = cascata.efetivo;
     let fat = 0, custo = 0, imp = 0, folha = 0;
-    const fatUni = new Map();
+    const fatUni = new Map(), fatAtend = new Map();   // r245: atendimento = cliente + loja + dia com faturamento
     for (let i = 0; i < db.n; i++) {
         if (mesesSel && !mesesSel.has(db.mes[i])) continue;
         if (!passaGlobais(db, ef, i)) continue;
         fat += db.fat[i]; custo += db.custo[i]; imp += db.imp[i];
         if (db.chaves.conta[db.conta[i]] === 'PESSOAL') folha += db.custo[i];   // r191: folha = conta PESSOAL
-        if (db.fat[i]) fatUni.set(db.uni[i], (fatUni.get(db.uni[i]) || 0) + db.fat[i]);
+        if (db.fat[i]) {
+            fatUni.set(db.uni[i], (fatUni.get(db.uni[i]) || 0) + db.fat[i]);
+            const ka = db.uni[i] + '|' + db.mes[i] + '|' + db.dia[i];
+            fatAtend.set(ka, (fatAtend.get(ka) || 0) + db.fat[i]);
+        }
     }
-    let unidades = 0;
+    let unidades = 0, atendimentos = 0;
     fatUni.forEach(v => { if (v > 0.005) unidades++; });
+    fatAtend.forEach(v => { if (v > 0.005) atendimentos++; });
     const lucro = fat - custo - imp;
-    return { fat: fat, custo: custo, imp: imp, lucro: lucro, margem: fat ? lucro / fat : null, unidades: unidades,
+    return { fat: fat, custo: custo, imp: imp, lucro: lucro, margem: fat ? lucro / fat : null, unidades: unidades, atendimentos: atendimentos,   // r245
              folha: folha, fatFolha: folha ? fat / folha : null, lucroFolha: folha ? lucro / folha : null };   // r191
 }
 
@@ -1316,9 +1321,10 @@ const CARDS = {
     fatFolha:   { rotulo: 'Faturamento por R$ de folha', cor: '#5DC500' },         // r191
     lucroFolha: { rotulo: 'Lucro por R$ de folha', cor: '#2f6ea3' },               // r191
     unid:   { rotulo: 'Unidades atendidas', cor: '#0a3a68' },
+    atend:  { rotulo: 'Inventários', cor: '#0a3a68' },                              // r246: inventários = cliente + loja + dia com faturamento (r245: "Atendimentos")
     yoy:    { rotulo: 'Crescimento YoY', cor: '#5DC500' }
 };
-const CARDS_PADRAO = ['fat', 'custo', 'imp', 'margem', 'lucro', 'fatFolha', 'lucroFolha', 'unid', 'yoy'];
+const CARDS_PADRAO = ['fat', 'custo', 'imp', 'margem', 'lucro', 'fatFolha', 'lucroFolha', 'unid', 'atend', 'yoy'];
 // Sem o verde da marca: ele fica reservado para a linha de Unidades atendidas
 const CORES_PILHA = ['#001528', '#E8872B', '#2f6ea3', '#b86416', '#7fa6c9', '#3d5a73', '#f2b37a', '#9fb4c8', '#5c7d99'];
 const COR_OUTROS = '#c3ccd6';
@@ -1775,6 +1781,7 @@ function desenharCards() {
         lucroFolha: { valor: t.lucroFolha === null ? '—' : brl(t.lucroFolha), sub: t.folha ? 'Lucro ' + brl(t.lucro) + ' ÷ folha (Pessoal) ' + brl(t.folha) : 'Sem custo de folha no período',
                       classe: t.lucroFolha !== null && t.lucroFolha < 0 ? 'kpi-negativo' : '' },
         unid:   { valor: fmtNum.format(t.unidades), sub: 'Cliente + loja com faturamento' },
+        atend:  { valor: fmtNum.format(t.atendimentos || 0), sub: 'Inventários feitos: cliente + loja + dia com faturamento' },   // r246
         yoy:    {
             valor: y.yoy === null ? '—' : (y.yoy > 0 ? '▲ ' : y.yoy < 0 ? '▼ ' : '') + pct(Math.abs(y.yoy)),
             sub: y.yoy === null ? 'Sem faturamento no mesmo período do ano anterior' : 'Comparado a ' + brl(y.fatAnterior) + ' em ' + periodoTexto(y.mesesAnteriores),
@@ -1918,7 +1925,10 @@ function validarCards(cfg) {
     if (!cfg) return null;
     const ordem = (cfg.ordem || []).filter(x => CARDS[x]);
     const novos = CARDS_PADRAO.filter(x => ordem.indexOf(x) < 0);   // r191: cards que surgiram depois desta arrumação
-    novos.forEach(x => ordem.push(x));
+    novos.forEach(x => {   // r245: o card novo entra logo depois do card que vem antes dele no padrão (ex.: Atendimentos depois de Unidades atendidas)
+        const ant = CARDS_PADRAO[CARDS_PADRAO.indexOf(x) - 1], pos = ant ? ordem.indexOf(ant) : -1;
+        if (pos >= 0) ordem.splice(pos + 1, 0, x); else ordem.push(x);
+    });
     const visiveis = Array.isArray(cfg.visiveis) ? cfg.visiveis.filter(x => CARDS[x]).concat(novos) : CARDS_PADRAO.slice();
     return { ordem: ordem, visiveis: visiveis };
 }
